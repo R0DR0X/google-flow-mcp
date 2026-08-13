@@ -26,7 +26,9 @@ function timestamp() {
 export const logger = {
   info(msg, data = {}) {
     const line = `[${timestamp()}] INFO  ${msg} ${Object.keys(data).length ? JSON.stringify(data) : ''}`;
-    console.log(line);
+    // stderr, never stdout: stdout carries the MCP JSON-RPC stream, and any
+    // stray text on it makes the client fail to parse the protocol.
+    console.error(line);
     getLogStream().write(line + '\n');
   },
 
