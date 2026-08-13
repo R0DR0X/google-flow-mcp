@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { getPage } from '../browser/connect.js';
+import { getPage, getContext } from '../browser/connect.js';
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
@@ -18,24 +18,18 @@ const OUTPUT_DIR = path.join(getFlowHome() || process.cwd(), 'downloads');
  * Reading the URLs the generator already returned removes the UI — and
  * therefore the language — from the path entirely.
  */
-async function fetchMediaAsBase64(page, url) {
-  return page.evaluate(async (target) => {
-    const res = await fetch(target, { credentials: 'include' });
-    if (!res.ok) return { ok: false, status: res.status };
-    const buf = await res.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    // Chunked so a large file cannot blow the argument limit of apply().
-    const CHUNK = 0x8000;
-    for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-    }
-    return {
-      ok: true,
-      contentType: res.headers.get('content-type') || '',
-      base64: btoa(binary),
-    };
-  }, url);
+async function fetchMedia(context, url) {
+  // context.request, not page.evaluate + fetch: these media URLs redirect to a
+  // separate storage host, so an in-page fetch is a cross-origin request and
+  // dies on CORS. Playwright's request client shares the context's cookie jar
+  // but is not bound by the page's same-origin policy.
+  const res = await context.request.get(url, { timeout: 60000 });
+  if (!res.ok()) return { ok: false, status: res.status() };
+  return {
+    ok: true,
+    contentType: res.headers()['content-type'] || '',
+    body: await res.body(),
+  };
 }
 
 function extensionFor(contentType) {
@@ -57,19 +51,23 @@ export async function handleDownloadLatest(args = {}) {
   try {
     if (urls.length > 0) {
       logger.info('Downloading media by URL', { count: urls.length });
+      const context = getContext();
+      if (!context) {
+        throw new FlowError(ErrorCodes.DOWNLOAD_FAILED, 'No browser context available.');
+      }
       fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
       const files = [];
       const failed = [];
       for (const url of urls) {
-        const result = await fetchMediaAsBase64(page, url);
+        const result = await fetchMedia(context, url);
         if (!result || !result.ok) {
           failed.push({ url, status: result ? result.status : 'no response' });
           continue;
         }
         const name = `flow-${Date.now()}-${files.length}${extensionFor(result.contentType)}`;
         const target = path.join(OUTPUT_DIR, name);
-        fs.writeFileSync(target, Buffer.from(result.base64, 'base64'));
+        fs.writeFileSync(target, result.body);
         files.push(target);
       }
 
