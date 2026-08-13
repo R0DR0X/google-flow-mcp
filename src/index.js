@@ -117,8 +117,18 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_download_latest',
-    description: 'Download the most recently generated file from Google Flow.',
-    inputSchema: { type: 'object', properties: {} },
+    description:
+      'Save generated media to disk. Pass "urls" with the image_urls or video_urls returned by a generate tool: that path fetches the media directly with the session cookies and works whatever language Flow is served in. With no "urls" it falls back to clicking the page download control, which depends on the UI language.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        urls: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Media URLs returned by flow_generate_image / flow_generate_video.',
+        },
+      },
+    },
   },
   {
     name: 'flow_create_character',

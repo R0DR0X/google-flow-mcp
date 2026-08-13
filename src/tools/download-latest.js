@@ -1,25 +1,113 @@
+import fs from 'fs';
+import path from 'path';
 import { getPage } from '../browser/connect.js';
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { getFlowHome } from '../utils/config.js';
 
-export async function handleDownloadLatest() {
+const OUTPUT_DIR = path.join(getFlowHome() || process.cwd(), 'downloads');
+
+/**
+ * Fetch media straight from Flow's own URLs, inside the page, so the request
+ * carries the session cookies.
+ *
+ * The previous implementation clicked a button matched by the literal text
+ * "Download". Google serves Flow in the account's language, so on a
+ * non-English account that button is never found and every download fails.
+ * Reading the URLs the generator already returned removes the UI — and
+ * therefore the language — from the path entirely.
+ */
+async function fetchMediaAsBase64(page, url) {
+  return page.evaluate(async (target) => {
+    const res = await fetch(target, { credentials: 'include' });
+    if (!res.ok) return { ok: false, status: res.status };
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    // Chunked so a large file cannot blow the argument limit of apply().
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return {
+      ok: true,
+      contentType: res.headers.get('content-type') || '',
+      base64: btoa(binary),
+    };
+  }, url);
+}
+
+function extensionFor(contentType) {
+  if (contentType.includes('png')) return '.png';
+  if (contentType.includes('webp')) return '.webp';
+  if (contentType.includes('mp4')) return '.mp4';
+  if (contentType.includes('gif')) return '.gif';
+  return '.jpg';
+}
+
+/**
+ * @param {{urls?: string[]}} args - media URLs, as returned by the generate
+ *   tools. When omitted, falls back to clicking the page's download control.
+ */
+export async function handleDownloadLatest(args = {}) {
   const page = getPage();
-  logger.info('Attempting to download latest result');
+  const urls = Array.isArray(args.urls) ? args.urls.filter(Boolean) : [];
 
   try {
-    const downloadBtnLocator = page.locator('button:has-text("Download"), [aria-label*="download" i]').first();
-const downloadBtnVisible = await downloadBtnLocator.isVisible().catch(() => false);
-const downloadBtn = downloadBtnVisible ? downloadBtnLocator : null;
-    if (downloadBtn) {
-      await downloadBtn.click();
+    if (urls.length > 0) {
+      logger.info('Downloading media by URL', { count: urls.length });
+      fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+
+      const files = [];
+      const failed = [];
+      for (const url of urls) {
+        const result = await fetchMediaAsBase64(page, url);
+        if (!result || !result.ok) {
+          failed.push({ url, status: result ? result.status : 'no response' });
+          continue;
+        }
+        const name = `flow-${Date.now()}-${files.length}${extensionFor(result.contentType)}`;
+        const target = path.join(OUTPUT_DIR, name);
+        fs.writeFileSync(target, Buffer.from(result.base64, 'base64'));
+        files.push(target);
+      }
+
+      if (files.length === 0) {
+        throw new FlowError(
+          ErrorCodes.DOWNLOAD_FAILED,
+          `None of the ${urls.length} URL(s) could be fetched: ${JSON.stringify(failed)}`,
+        );
+      }
+      return { status: 'success', files, failed, directory: OUTPUT_DIR };
+    }
+
+    // No URLs given: fall back to the on-page control. Match the label in both
+    // languages this account may be served in, plus the language-independent
+    // aria-label and icon attributes.
+    logger.info('No URLs supplied; falling back to the page download control');
+    const downloadBtnLocator = page
+      .locator(
+        'button:has-text("Download"), button:has-text("Descargar"), ' +
+          '[aria-label*="download" i], [aria-label*="descargar" i]',
+      )
+      .first();
+    const visible = await downloadBtnLocator.isVisible().catch(() => false);
+    if (visible) {
+      await downloadBtnLocator.click();
       await page.waitForTimeout(3000);
       return { status: 'download_initiated', message: 'Download button clicked' };
     }
 
     await takeScreenshot(page, 'download-btn-not-found');
-    return { status: 'not_found', message: 'No download button found on current page' };
+    return {
+      status: 'not_found',
+      message:
+        'No download button found. Pass the "urls" argument with the image_urls ' +
+        'returned by the generate tool — that path does not depend on the UI language.',
+    };
   } catch (err) {
+    if (err instanceof FlowError) throw err;
     throw new FlowError(ErrorCodes.DOWNLOAD_FAILED, `Download failed: ${err.message}`);
   }
 }
