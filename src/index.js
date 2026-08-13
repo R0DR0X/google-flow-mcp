@@ -9,7 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { logger } from './utils/logger.js';
 import { launchKiaraProfile, navigateToFlow } from './browser/launch-profile.js';
-import { getPage, getBrowser, setBrowser, closeBrowser as closeBrowserConnection } from './browser/connect.js';
+import { getPage, getBrowser, setBrowser, closeBrowser as closeBrowserConnection, isBrowserConnected } from './browser/connect.js';
 import { verifyAccount as checkAccount } from './browser/account-check.js';
 import { handleFlowOpen } from './tools/flow-open.js';
 import { handleFlowStatus } from './tools/flow-status.js';
@@ -249,8 +249,39 @@ const TOOL_DEFINITIONS = [
   },
 ];
 
+// Tools that must observe the real connection state instead of establishing it:
+// connect owns the handshake, disconnect tears it down, and status/queue exist
+// precisely to report whether a browser is attached.
+const NO_AUTOCONNECT = new Set([
+  'flow_connect',
+  'flow_disconnect',
+  'flow_status',
+  'flow_queue_status',
+]);
+
+/**
+ * Attach to Chrome when a tool needs a page and none is live.
+ *
+ * The MCP process outlives any single conversation, and its cached CDP session
+ * dies whenever Chrome restarts. Without this, the first tool call after a
+ * restart fails with BROWSER_NOT_CONNECTED and recovery depends on the caller
+ * remembering to invoke flow_connect first — a runbook step that an LLM caller
+ * will eventually skip. Reconnecting here makes the failure self-healing.
+ */
+async function ensureBrowserConnected() {
+  if (isBrowserConnected()) return;
+  logger.info('No live browser session; connecting before running the tool');
+  const result = await launchKiaraProfile(false);
+  if (result.browser) setBrowser(result.browser);
+  await navigateToFlow(getPage());
+}
+
 async function handleToolCall(name, args) {
   logger.info('Tool called', { tool: name, args: args ? JSON.stringify(args).substring(0, 200) : 'none' });
+
+  if (!NO_AUTOCONNECT.has(name)) {
+    await ensureBrowserConnected();
+  }
 
   switch (name) {
     case 'flow_connect': {
