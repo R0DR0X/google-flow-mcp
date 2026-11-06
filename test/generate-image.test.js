@@ -19,6 +19,8 @@ import {
 } from '../src/video/video-state.js';
 import { assertImageGenerateSafe } from '../src/image/image-safety.js';
 import { clickNewConfirmButton, countConfirmButtons } from '../src/video/flow-video-ui.js';
+import { handleGenerateImage } from '../src/tools/generate-image.js';
+import { setPage } from '../src/browser/connect.js';
 
 const IMAGE_MODELS = {
   'Nano Banana Pro': 'nano-banana-pro',
@@ -236,4 +238,42 @@ test('a new consent button is still clicked without spending permission', async 
   const page = buttonsPage(['Acepto']);
   assert.equal(await clickNewConfirmButton(page, 0), 'Acepto');
   assert.deepEqual(page.clicks, ['Acepto']);
+});
+
+// ─── reference images ──────────────────────────────────────────────────────
+
+/** A page that records every call; a reference check must fail before any. */
+function untouchedPage() {
+  const calls = [];
+  const page = new Proxy({}, {
+    get: (_, prop) => {
+      if (prop === 'screenshot') return async () => {};
+      if (prop === 'then') return undefined;
+      calls.push(String(prop));
+      return () => { throw new Error(`page.${String(prop)} must not be called`); };
+    },
+  });
+  return { page, calls };
+}
+
+test('reference_images that do not exist fail before Flow is touched', async () => {
+  const { page, calls } = untouchedPage();
+  setPage(page);
+  try {
+    await assert.rejects(
+      handleGenerateImage({ prompt: 'a mug', reference_images: ['/nonexistent/flow-ref-missing.png'], auto_confirm: true }),
+      (err) => {
+        assert.equal(err.code, 'INVALID_PARAMS');
+        assert.match(err.message, /Reference image\(s\) not found: \/nonexistent\/flow-ref-missing\.png/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      handleGenerateImage({ prompt: 'a mug', reference_images: 'ref.png' }),
+      (err) => err.code === 'INVALID_PARAMS' && /reference_images must be an array of local file paths/.test(err.message),
+    );
+    assert.deepEqual(calls, []);
+  } finally {
+    setPage(null);
+  }
 });

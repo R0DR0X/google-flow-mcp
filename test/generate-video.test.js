@@ -24,7 +24,7 @@ import {
   buildCompletedResult,
   videoWaitMs,
 } from '../src/video/video-state.js';
-import { readVideoTiles, acceptBlockingDialogs } from '../src/video/flow-video-ui.js';
+import { readVideoTiles, acceptBlockingDialogs, attachReferenceImages, findAssetRow } from '../src/video/flow-video-ui.js';
 import { clickGenerateAndCollect } from '../src/tools/generate-video.js';
 import { jobQueue } from '../src/queue/job-queue.js';
 
@@ -494,4 +494,173 @@ test('one dialog sweep accepts at most one spend dialog, and still accepts conse
   } finally {
     mock.timers.reset();
   }
+});
+
+// ─── reference images: reuse what the project already holds ────────────────
+
+/**
+ * Just enough of Flow's prompt box and ingredient picker for
+ * attachReferenceImages. `rows` are the picker's asset rows (newest first).
+ * onRowClick: what clicking a row does ('chip' attaches it, 'nothing').
+ * onUpload: what an upload does ('chip', 'row' = lands as a new row, 'nothing').
+ */
+function pickerPage({ rows = [], onRowClick = 'chip', onUpload = 'chip' } = {}) {
+  const state = { chips: 0, pickerOpen: false, uploadClicks: 0, rowClicks: [], searches: [], chooser: null };
+  const rowEl = (r) => ({
+    querySelector: (sel) => {
+      if (sel === '.asset-title') return { textContent: r.title };
+      if (sel === 'img[src]') return r.ready ? {} : null;
+      return null;
+    },
+  });
+  const document = {
+    querySelector: (sel) => (sel === 'flow-add-menu-popover-content' && state.pickerOpen ? {} : null),
+    querySelectorAll: (sel) => {
+      if (!state.pickerOpen) return [];
+      if (sel === 'flow-add-menu-popover-content [role="option"]') return rows.map(rowEl);
+      if (sel === 'flow-add-menu-popover-content [role="option"] .asset-title') return rows.map((r) => ({ textContent: r.title }));
+      return [];
+    },
+  };
+  const nothing = { count: async () => 0, isVisible: async () => false, click: async () => {}, filter: () => nothing, first: () => nothing };
+  const upload = {
+    click: async () => {
+      state.uploadClicks += 1;
+      state.chooser({
+        setFiles: async (file) => {
+          if (onUpload === 'chip') state.chips += 1;
+          if (onUpload === 'row') rows.unshift({ title: file.split('/').pop(), ready: true });
+          if (onUpload === 'placeholder') rows.unshift({ title: file.split('/').pop(), ready: false });
+        },
+      });
+    },
+  };
+  const picker = {
+    waitFor: async () => { if (!state.pickerOpen) throw new Error('picker did not open'); },
+    isVisible: async () => state.pickerOpen,
+    locator: (sel) => {
+      if (sel === '[role="option"]') {
+        return {
+          nth: (i) => ({
+            click: async () => {
+              state.rowClicks.push(i);
+              if (onRowClick === 'chip') { state.chips += 1; state.pickerOpen = false; }
+            },
+          }),
+        };
+      }
+      // Buttons: only "upload…" is found by these filters; no "Add to prompt" control.
+      return { filter: ({ hasText }) => ({ first: () => (hasText.test('upload Cargar contenido multimedia') ? upload : nothing) }) };
+    },
+  };
+  return {
+    state,
+    evaluate: evaluateWith(document),
+    waitForEvent: (name) => new Promise((resolve) => {
+      assert.equal(name, 'filechooser');
+      state.chooser = resolve;
+    }),
+    waitForTimeout: async (ms) => { mock.timers.tick(ms); },
+    keyboard: { press: async (key) => { if (key === 'Escape') state.pickerOpen = false; } },
+    mouse: { move: async () => {} },
+    locator(sel) {
+      if (sel === 'flow-base-prompt-box flow-ingredient-chip') return { count: async () => state.chips };
+      if (sel.startsWith('flow-base-prompt-box button[aria-haspopup="true"]')) {
+        const add = { filter: () => add, first: () => add, click: async () => { state.pickerOpen = true; } };
+        return add;
+      }
+      if (sel === 'flow-add-menu-popover-content') return { first: () => picker };
+      if (sel === 'flow-add-menu-popover-content input') {
+        return { first: () => ({ isVisible: async () => state.pickerOpen, fill: async (text) => { state.searches.push(text); } }) };
+      }
+      if (sel.includes('div[role="textbox"]')) return { first: () => ({ click: async () => {} }) };
+      return nothing;
+    },
+  };
+}
+
+async function withClock(fn) {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    return await fn();
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+test('a picker row is reused only when its title is the exact file name, a loaded one first', () => {
+  const rows = [
+    { title: 'cat-ref2.jpg', ready: true },
+    { title: 'ref.png', ready: false },
+    { title: 'ref.png', ready: true },
+  ];
+  assert.equal(findAssetRow(rows, 'ref.png'), 2);
+  // Flow may load a row's thumbnail only once it is selected.
+  assert.equal(findAssetRow([{ title: 'a.png', ready: true }, { title: 'ref.png', ready: false }], 'ref.png'), 1);
+  assert.equal(findAssetRow(rows, 'cat-ref.jpg'), -1);
+  assert.equal(findAssetRow(rows, 'ref'), -1);
+  assert.equal(findAssetRow([], 'ref.png'), -1);
+});
+
+test('an image already in the project is picked from the picker instead of uploaded again', async () => {
+  const page = pickerPage({ rows: [{ title: 'other.jpg', ready: true }, { title: 'ref.png', ready: true }] });
+  const result = await withClock(() => attachReferenceImages(page, ['/refs/ref.png']));
+  assert.deepEqual(result.attached, ['/refs/ref.png']);
+  assert.deepEqual(result.reused, ['/refs/ref.png']);
+  assert.equal(page.state.uploadClicks, 0);
+  assert.deepEqual(page.state.rowClicks, [1]);
+  assert.equal(page.state.chips, 1);
+  assert.ok(page.state.searches.includes('ref.png'), 'the picker was searched for the file name');
+});
+
+test('a new image is uploaded once and attached', async () => {
+  const page = pickerPage({ rows: [{ title: 'other.jpg', ready: true }, { title: 'ref.png.old', ready: true }] });
+  const result = await withClock(() => attachReferenceImages(page, ['/refs/ref.png']));
+  assert.deepEqual(result.attached, ['/refs/ref.png']);
+  assert.deepEqual(result.reused, []);
+  assert.equal(page.state.uploadClicks, 1);
+  assert.equal(page.state.chips, 1);
+});
+
+test('an upload that lands as a picker row is then selected as the ingredient', async () => {
+  const page = pickerPage({ onUpload: 'row' });
+  const result = await withClock(() => attachReferenceImages(page, ['/refs/new.png']));
+  assert.deepEqual(result.attached, ['/refs/new.png']);
+  assert.equal(page.state.uploadClicks, 1);
+  assert.deepEqual(page.state.rowClicks, [0]);
+  assert.equal(page.state.chips, 1);
+});
+
+test('an uploaded row that keeps its placeholder icon is still selected, after a short grace', async () => {
+  const page = pickerPage({ onUpload: 'placeholder' });
+  const started = 1_000_000;
+  const result = await withClock(async () => {
+    const r = await attachReferenceImages(page, ['/refs/known.png']);
+    assert.ok(Date.now() - started < 30000, `took ${Date.now() - started} ms`);
+    return r;
+  });
+  assert.deepEqual(result.attached, ['/refs/known.png']);
+  assert.deepEqual(page.state.rowClicks, [0]);
+  assert.equal(page.state.uploadClicks, 1);
+});
+
+test('an existing row that does not attach falls back to a single upload', async () => {
+  const page = pickerPage({ rows: [{ title: 'ref.png', ready: true }], onRowClick: 'nothing', onUpload: 'chip' });
+  const result = await withClock(() => attachReferenceImages(page, ['/refs/ref.png']));
+  assert.deepEqual(result.attached, ['/refs/ref.png']);
+  assert.deepEqual(result.reused, []);
+  assert.equal(page.state.uploadClicks, 1);
+});
+
+test('an upload that never finishes fails fast with a clear error', async () => {
+  const page = pickerPage({ onUpload: 'nothing' });
+  const started = 1_000_000;
+  await withClock(() => assert.rejects(attachReferenceImages(page, ['/refs/stuck.png']), (err) => {
+    assert.equal(err.code, 'UNKNOWN_UI_CHANGE');
+    assert.match(err.message, /Reference image stuck\.png did not finish uploading within 30 s/);
+    assert.match(err.message, /Nothing was generated/);
+    assert.ok(Date.now() - started <= 45000, `gave up after ${Date.now() - started} ms`);
+    return true;
+  }));
+  assert.equal(page.state.uploadClicks, 1);
 });

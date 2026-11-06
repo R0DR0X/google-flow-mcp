@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
@@ -10,7 +11,7 @@ import { get } from '../utils/config.js';
 import { handleDownloadLatest } from './download-latest.js';
 import { resolveImageModel, normalizeImageRatio, imageUuid } from '../image/image-params.js';
 import { assertImageGenerateSafe } from '../image/image-safety.js';
-import { normalizeQuantity, sanitizePromptText } from '../video/video-params.js';
+import { normalizeQuantity, normalizeReferenceImages, sanitizePromptText } from '../video/video-params.js';
 import {
   checkStagedSettings,
   mediaKey,
@@ -27,6 +28,9 @@ import {
   clearPrompt,
   fillPrompt,
   configureImageSettings,
+  attachReferenceImages,
+  countIngredientChips,
+  readCreditEstimate,
   acceptBlockingDialogs,
   countConfirmButtons,
   clickNewConfirmButton,
@@ -57,7 +61,7 @@ export async function handleGenerateImage(args) {
     useCharacter: args.use_character,
     useScene: args.use_scene,
     useTool: args.use_tool,
-    references: args.references,
+    referenceImages: args.reference_images,
     project_name: args.project_name,
     campaign: args.campaign,
   });
@@ -76,11 +80,12 @@ export async function handleGenerateImage(args) {
     }
     const ratio = normalizeImageRatio(args.ratio, get('ratios', []));
     const quantity = normalizeQuantity(args.quantity);
+    const referenceImages = normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p));
     const prompt = sanitizePromptText(args.prompt);
     if (!prompt) {
       throw new FlowError(ErrorCodes.INVALID_PARAMS, 'A non-empty prompt is required.');
     }
-    logger.info('Image request', { model, ratio, quantity, autoConfirm });
+    logger.info('Image request', { model, ratio, quantity, autoConfirm, references: referenceImages.length });
 
     const page = getPage();
     await ensureProjectInContext(page, {
@@ -96,7 +101,18 @@ export async function handleGenerateImage(args) {
     }
 
     await clearPrompt(page);
-    const { modelShown, creditEstimate } = await configureImageSettings(page, { model, ratio, quantity });
+    const { modelShown, creditEstimate: settingsEstimate } = await configureImageSettings(page, { model, ratio, quantity });
+
+    // References after Image mode is set, before the text: the upload dialogs
+    // steal focus, and the editor is refocused once they are done. The cost is
+    // read again with them attached, so the 0-credit check sees what Generate
+    // would really run.
+    let references = { attached: [], reused: [], dialogs: [] };
+    let creditEstimate = settingsEstimate;
+    if (referenceImages.length > 0) {
+      references = await attachReferenceImages(page, referenceImages);
+      creditEstimate = await readCreditEstimate(page);
+    }
     await fillPrompt(page, prompt);
     logger.info('Prompt filled', { promptLength: prompt.length });
 
@@ -118,6 +134,10 @@ export async function handleGenerateImage(args) {
     // The chip is Flow's own summary of what Generate will make.
     const chip = await readSettingsChip(page);
     const problems = checkStagedSettings({ mode: 'image', ratio, quantity }, chip);
+    const ingredientChips = await countIngredientChips(page);
+    if (ingredientChips < referenceImages.length) {
+      problems.push(`${referenceImages.length} reference image(s) requested but ${ingredientChips} ingredient chip(s) attached`);
+    }
     if (problems.length > 0) {
       await takeScreenshot(page, 'image-settings-mismatch');
       throw new FlowError(ErrorCodes.INVALID_PARAMS,
@@ -141,6 +161,9 @@ export async function handleGenerateImage(args) {
         ratio,
         prompt,
         settings_chip: chip.text,
+        reference_images_attached: references.attached,
+        reference_images_reused: references.reused,
+        ingredient_chips: ingredientChips,
         ingredients_inserted: mentionResults.inserted,
         ingredients_failed: mentionResults.failed,
         account: get('expectedAccount'),
@@ -252,6 +275,7 @@ export async function handleGenerateImage(args) {
       auto_confirm: true,
       quantity: args.quantity || 1,
       prompt: args.prompt,
+      reference_images: references.attached,
       ingredients_requested: mentionNames,
       ingredients_inserted: mentionResults.inserted,
       ingredients_failed: mentionResults.failed,
@@ -268,6 +292,8 @@ export async function handleGenerateImage(args) {
       model_used: model,
       ratio,
       prompt: args.prompt,
+      reference_images_attached: references.attached,
+      reference_images_reused: references.reused,
       ingredients_inserted: mentionResults.inserted,
       ingredients_failed: mentionResults.failed,
       image_count: generatedImageUuids.length,

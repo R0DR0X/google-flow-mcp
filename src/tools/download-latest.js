@@ -5,7 +5,14 @@ import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { getFlowHome } from '../utils/config.js';
-import { selectorFor } from '../browser/selectors.js';
+import { extractProjectId } from '../navigation/project-navigator.js';
+import {
+  openProjectGrid,
+  scrollGridToTop,
+  readImageTiles,
+  readVideoTiles,
+  resolveVideoUrl,
+} from '../video/flow-video-ui.js';
 
 const OUTPUT_DIR = path.join(getFlowHome() || process.cwd(), 'downloads');
 
@@ -41,66 +48,110 @@ function extensionFor(contentType) {
   return '.jpg';
 }
 
+const PASS_URLS =
+  'Pass the "urls" argument with the image_urls or video_urls returned by the generate tool.';
+
 /**
- * @param {{urls?: string[]}} args - media URLs, as returned by the generate
- *   tools. When omitted, falls back to clicking the page's download control.
+ * Put the image and video tiles back in page order. `order` lists the type of
+ * every media tile as the page shows them; the k-th "image" in it is the k-th
+ * image tile, and likewise for videos.
+ */
+export function orderMediaTiles(order, images, videos) {
+  const next = { image: 0, video: 0 };
+  const pools = { image: images, video: videos };
+  return order
+    .map((type) => {
+      const tile = pools[type]?.[next[type]];
+      next[type] += 1;
+      return tile ? { ...tile, type } : null;
+    })
+    .filter(Boolean);
+}
+
+/** The `count` newest finished media (Flow lists the most recent first). */
+export function pickLatestMedia(tiles, count = 1) {
+  return tiles.filter((t) => t.key).slice(0, count);
+}
+
+const noMedia = (why) => new FlowError(ErrorCodes.DOWNLOAD_FAILED, `${why} ${PASS_URLS}`);
+
+/**
+ * URLs of the newest media in the project the tab is in, read off the grid
+ * tiles. A video tile shows a thumbnail until hovered, so its mp4 URL is
+ * resolved by hovering it.
+ */
+async function latestMediaUrls(page, count) {
+  if (!extractProjectId(new URL(page.url()).pathname)) {
+    throw noMedia(`The tab is not inside a Flow project (${page.url()}), so there is no "latest" media.`);
+  }
+  await openProjectGrid(page);
+  await scrollGridToTop(page);
+  const order = await page.evaluate(() => [...document.querySelectorAll('flow-image-tile, flow-video-tile')]
+    .map((tile) => (tile.tagName.toLowerCase() === 'flow-video-tile' ? 'video' : 'image'))).catch(() => []);
+  const tiles = orderMediaTiles(order, await readImageTiles(page), await readVideoTiles(page));
+  const latest = pickLatestMedia(tiles, count);
+
+  const urls = [];
+  for (const tile of latest) {
+    const url = tile.type === 'video' ? await resolveVideoUrl(page, tile.key) : tile.src;
+    if (url) urls.push(url);
+  }
+  if (urls.length === 0) {
+    await takeScreenshot(page, 'download-no-media');
+    throw noMedia('No finished image or video was found in the current Flow project.');
+  }
+  logger.info('Newest project media resolved', { count: urls.length, types: latest.map((t) => t.type) });
+  return urls;
+}
+
+/**
+ * @param {{urls?: string[], count?: number}} args - media URLs, as returned by
+ *   the generate tools. When omitted, the `count` newest finished media of the
+ *   current project are read off its grid and fetched the same way.
  */
 export async function handleDownloadLatest(args = {}) {
   const page = getPage();
-  const urls = Array.isArray(args.urls) ? args.urls.filter(Boolean) : [];
+  let urls = Array.isArray(args.urls) ? args.urls.filter(Boolean) : [];
 
   try {
-    if (urls.length > 0) {
-      logger.info('Downloading media by URL', { count: urls.length });
-      const context = getContext();
-      if (!context) {
-        throw new FlowError(ErrorCodes.DOWNLOAD_FAILED, 'No browser context available.');
+    if (urls.length === 0) {
+      // No URLs: read the newest tiles' URLs off the grid. The previous
+      // fallback clicked a page-level "Download" control that the current UI
+      // does not have (it lives in each tile's menu, labelled in the
+      // account's language).
+      const count = Math.min(Math.max(Number.parseInt(args.count, 10) || 1, 1), 10);
+      logger.info('No URLs supplied; downloading the newest media of the current project', { count });
+      urls = await latestMediaUrls(page, count);
+    }
+
+    logger.info('Downloading media by URL', { count: urls.length });
+    const context = getContext();
+    if (!context) {
+      throw new FlowError(ErrorCodes.DOWNLOAD_FAILED, 'No browser context available.');
+    }
+
+    const files = [];
+    const failed = [];
+    for (const url of urls) {
+      const result = await fetchMedia(context, url);
+      if (!result || !result.ok) {
+        failed.push({ url, status: result ? result.status : 'no response' });
+        continue;
       }
       fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-
-      const files = [];
-      const failed = [];
-      for (const url of urls) {
-        const result = await fetchMedia(context, url);
-        if (!result || !result.ok) {
-          failed.push({ url, status: result ? result.status : 'no response' });
-          continue;
-        }
-        const name = `flow-${Date.now()}-${files.length}${extensionFor(result.contentType)}`;
-        const target = path.join(OUTPUT_DIR, name);
-        fs.writeFileSync(target, result.body);
-        files.push(target);
-      }
-
-      if (files.length === 0) {
-        throw new FlowError(
-          ErrorCodes.DOWNLOAD_FAILED,
-          `None of the ${urls.length} URL(s) could be fetched: ${JSON.stringify(failed)}`,
-        );
-      }
-      return { status: 'success', files, failed, directory: OUTPUT_DIR };
+      const name = `flow-${Date.now()}-${files.length}${extensionFor(result.contentType)}`;
+      const target = path.join(OUTPUT_DIR, name);
+      fs.writeFileSync(target, result.body);
+      files.push(target);
     }
 
-    // No URLs given: fall back to the on-page control, matched through the
-    // shared vocabulary so it works whatever language the account is served in.
-    logger.info('No URLs supplied; falling back to the page download control');
-    const downloadBtnLocator = page
-      .locator(selectorFor('download', { tags: ['button', 'a'] }))
-      .first();
-    const visible = await downloadBtnLocator.isVisible().catch(() => false);
-    if (visible) {
-      await downloadBtnLocator.click();
-      await page.waitForTimeout(3000);
-      return { status: 'download_initiated', message: 'Download button clicked' };
+    if (files.length === 0) {
+      throw new FlowError(
+        ErrorCodes.DOWNLOAD_FAILED,
+        `None of the ${urls.length} URL(s) could be fetched: ${JSON.stringify(failed)}`,
+      );
     }
-
-    await takeScreenshot(page, 'download-btn-not-found');
-    return {
-      status: 'not_found',
-      message:
-        'No download button found. Pass the "urls" argument with the image_urls ' +
-        'returned by the generate tool — that path does not depend on the UI language.',
-    };
+    return { status: 'success', files, failed, urls, directory: OUTPUT_DIR };
   } catch (err) {
     if (err instanceof FlowError) throw err;
     throw new FlowError(ErrorCodes.DOWNLOAD_FAILED, `Download failed: ${err.message}`);

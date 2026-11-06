@@ -40,9 +40,8 @@ import {
  *     flow-pending-tile while rendering, then
  *     img[src=flow-content.google/image/<uuid>?Expires=…]
  *
- * safe-actions.configureGenerationUI targets the previous UI (role=tab ids
- * "trigger-VIDEO", a Slate editor), none of which exists any more, so the
- * video and image paths drive the settings panel themselves.
+ * The previous UI (role=tab ids "trigger-VIDEO", a Slate editor) is gone;
+ * the video and image paths drive the settings panel themselves.
  */
 
 export const PROMPT_BOX = 'flow-base-prompt-box';
@@ -367,6 +366,24 @@ async function withSettingsPanel(page, { mode, ratio, quantity }, configure) {
 }
 
 /**
+ * Re-read Flow's cost of what is staged now ("La generación usará N
+ * créditos") without changing any setting. Ingredients are attached after the
+ * settings were chosen, so the estimate read then may be out of date.
+ * @returns {Promise<number|null>}
+ */
+export async function readCreditEstimate(page) {
+  await settingsChip(page).click();
+  const panel = page.locator(SETTINGS_PANEL).first();
+  await panel.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  try {
+    if (!(await panel.isVisible().catch(() => false))) return null;
+    return parseCreditEstimate(await panel.innerText().catch(() => ''));
+  } finally {
+    await closeSettingsPanel(page);
+  }
+}
+
+/**
  * Drive the settings panel: Video mode, model + duration, Ingredients
  * sub-mode, ratio, quantity. Order matters — switching model changes which
  * durations exist (Veo 3.1 shows none, it is fixed at 8 s).
@@ -468,8 +485,21 @@ export async function clickNewConfirmButton(page, baseline, { allowSpend = false
   return texts[index].trim();
 }
 
+// How long an upload may take to show up in the picker before it counts as
+// stuck. Flow sometimes never finishes a re-upload of an image it already
+// holds; waiting longer only delayed the same failure.
+export const UPLOAD_TIMEOUT_MS = 30000;
+// How long a picked existing row may take to become an ingredient chip.
+const REUSE_CHIP_TIMEOUT_MS = 10000;
+
+// A row can keep its placeholder icon until it is selected: seen live
+// 2026-11-06 on a re-upload of an image Flow already held, whose thumbnail
+// only loaded once the row was clicked. Such a row is used after this long.
+const ROW_THUMBNAIL_GRACE_MS = 5000;
+
 async function waitForUploadedRow(page, name, rowsBefore, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
+  let firstSeen = null;
   while (Date.now() < deadline) {
     await acceptBlockingDialogs(page);
     const state = await page.evaluate(({ picker, name }) => {
@@ -481,7 +511,11 @@ async function waitForUploadedRow(page, name, rowsBefore, timeoutMs) {
       const ready = !!first && !!first.row.querySelector('img[src]');
       return { open: !!document.querySelector(picker), count: matches.length, index: first ? first.index : -1, ready };
     }, { picker: PICKER, name });
-    if (state.count > rowsBefore && state.ready) return state.index;
+    if (state.count > rowsBefore) {
+      if (state.ready) return state.index;
+      firstSeen ??= Date.now();
+      if (Date.now() - firstSeen >= ROW_THUMBNAIL_GRACE_MS) return state.index;
+    }
     await page.waitForTimeout(1000);
   }
   return -1;
@@ -492,9 +526,53 @@ async function openPicker(page) {
   await page.locator(PICKER).first().waitFor({ state: 'visible', timeout: 10000 });
 }
 
-async function countRowsTitled(page, name) {
-  return page.evaluate(({ picker, name }) => [...document.querySelectorAll(`${picker} [role="option"] .asset-title`)]
-    .filter((el) => el.textContent.trim() === name).length, { picker: PICKER, name });
+/**
+ * Index of the picker row titled exactly `name`, or -1: the first (newest)
+ * one whose thumbnail has loaded, else the first one at all, since Flow may
+ * show an asset's thumbnail only once its row is selected.
+ * @param {{title: string, ready: boolean}[]} rows
+ */
+export function findAssetRow(rows, name) {
+  const ready = rows.findIndex((row) => row.title === name && row.ready);
+  return ready !== -1 ? ready : rows.findIndex((row) => row.title === name);
+}
+
+async function readPickerRows(page) {
+  return page.evaluate((picker) => [...document.querySelectorAll(`${picker} [role="option"]`)].map((row) => ({
+    title: (row.querySelector('.asset-title')?.textContent || '').trim(),
+    ready: !!row.querySelector('img[src]'),
+  })), PICKER).catch(() => []);
+}
+
+/**
+ * Type into the picker's own search box ("Buscar activos"). The asset list is
+ * virtualised, so an older upload is only in the DOM once the list is
+ * filtered down to it. fill() presses no key, so nothing is submitted.
+ */
+async function searchPicker(page, text) {
+  const search = page.locator(`${PICKER} input`).first();
+  if (!(await search.isVisible().catch(() => false))) return;
+  await search.fill(text);
+  await page.waitForTimeout(800);
+}
+
+async function findExistingRow(page, name) {
+  await searchPicker(page, name);
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    const index = findAssetRow(await readPickerRows(page), name);
+    if (index !== -1 || Date.now() >= deadline) return index;
+    await page.waitForTimeout(500);
+  }
+}
+
+/** Select picker row `index` and confirm it with "Add to prompt" if Flow asks. */
+async function addPickerRow(page, index) {
+  const picker = page.locator(PICKER).first();
+  await picker.locator('[role="option"]').nth(index).click();
+  await page.waitForTimeout(500);
+  const addBtn = picker.locator('button').filter({ hasText: ADD_TO_PROMPT_RE }).first();
+  if (await addBtn.isVisible().catch(() => false)) await addBtn.click();
 }
 
 /** Wait up to `timeoutMs` for more than `before` ingredient chips. */
@@ -509,63 +587,128 @@ async function waitForNewChip(page, before, timeoutMs, dialogs) {
 }
 
 /**
- * Upload each local image through the ingredient picker and attach it to the
- * prompt as an ingredient chip. One file at a time, so every chip can be
- * checked and a failure names its file.
- *
- * Flow has shown two behaviours: the upload attaches the file as a chip by
- * itself (seen 2026-11-06 17:51), or the file lands as a picker row that has
- * to be selected and confirmed with "Add to prompt". Both are handled.
- *
- * @returns {Promise<{attached: string[], dialogs: string[]}>}
+ * Upload `file` through the open picker. Flow has shown two behaviours: the
+ * upload attaches the file as a chip by itself (seen 2026-11-06 17:51), or the
+ * file lands as a picker row that has to be selected and confirmed with "Add
+ * to prompt". Both are handled; an upload that shows neither within
+ * timeoutMs fails.
  */
-export async function attachReferenceImages(page, files) {
+async function uploadThroughPicker(page, file, chipsBefore, dialogs, timeoutMs) {
+  const name = path.basename(file);
+  const picker = page.locator(PICKER).first();
+  await searchPicker(page, '');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 10000 }),
+    picker.locator('button').filter({ hasText: /^upload/ }).first().click(),
+  ]);
+  await chooser.setFiles(file);
+  logger.info('Reference image sent to Flow', { file });
+
+  // A rights/consent dialog may appear and close the picker.
+  dialogs.push(...(await acceptBlockingDialogs(page)));
+  if (await waitForNewChip(page, chipsBefore, 5000, dialogs)) return;
+
+  if (!(await picker.isVisible().catch(() => false))) await openPicker(page);
+  const index = await waitForUploadedRow(page, name, 0, timeoutMs);
+  if ((await countIngredientChips(page)) > chipsBefore) return;
+  if (index === -1) {
+    throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
+      `Reference image ${name} did not finish uploading within ${Math.round(timeoutMs / 1000)} s. ` +
+      'Nothing was generated. If the project already holds this image under another name, ' +
+      'reference it by that name with "ingredients" instead.', { file });
+  }
+  await addPickerRow(page, index);
+  await waitForNewChip(page, chipsBefore, 15000, dialogs);
+}
+
+/**
+ * Attach each local image to the prompt as an ingredient chip. One file at a
+ * time, so every chip can be checked and a failure names its file.
+ *
+ * An image whose file name is already a finished asset of the project is
+ * picked from the picker instead of uploaded again: re-uploading an image
+ * Flow already holds sometimes never finishes. Only when picking it attaches
+ * nothing is the file uploaded.
+ *
+ * @returns {Promise<{attached: string[], reused: string[], dialogs: string[]}>}
+ */
+export async function attachReferenceImages(page, files, { uploadTimeoutMs = UPLOAD_TIMEOUT_MS } = {}) {
   const attached = [];
+  const reused = [];
   const dialogs = [];
   for (const file of files) {
     const name = path.basename(file);
     const chipsBefore = await countIngredientChips(page);
+    const picker = page.locator(PICKER).first();
 
     await openPicker(page);
-    const rowsBefore = await countRowsTitled(page, name);
-    const picker = page.locator(PICKER).first();
-    const [chooser] = await Promise.all([
-      page.waitForEvent('filechooser', { timeout: 10000 }),
-      picker.locator('button').filter({ hasText: /^upload/ }).first().click(),
-    ]);
-    await chooser.setFiles(file);
-    logger.info('Reference image sent to Flow', { file });
-
-    // A rights/consent dialog may appear and close the picker.
-    dialogs.push(...(await acceptBlockingDialogs(page)));
-
-    if (!(await waitForNewChip(page, chipsBefore, 5000, dialogs))) {
-      if (!(await picker.isVisible().catch(() => false))) await openPicker(page);
-      const index = await waitForUploadedRow(page, name, rowsBefore, 90000);
-      if (index === -1 && (await countIngredientChips(page)) <= chipsBefore) {
-        throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `Reference image ${name} did not finish uploading.`, { file });
-      }
-      if (index !== -1 && (await countIngredientChips(page)) <= chipsBefore) {
-        await picker.locator('[role="option"]').nth(index).click();
-        await page.waitForTimeout(500);
-        const addBtn = picker.locator('button').filter({ hasText: ADD_TO_PROMPT_RE }).first();
-        if (await addBtn.isVisible().catch(() => false)) await addBtn.click();
-      }
-      await waitForNewChip(page, chipsBefore, 15000, dialogs);
+    let picked = false;
+    const existing = await findExistingRow(page, name);
+    if (existing !== -1) {
+      logger.info('Reference image already in the project; picking it instead of uploading again', { file });
+      await addPickerRow(page, existing);
+      picked = await waitForNewChip(page, chipsBefore, REUSE_CHIP_TIMEOUT_MS, dialogs);
+      if (!picked) logger.warn('Picking the existing asset attached nothing; uploading the file', { file });
     }
+    if (!picked) {
+      if (!(await picker.isVisible().catch(() => false))) await openPicker(page);
+      await uploadThroughPicker(page, file, chipsBefore, dialogs, uploadTimeoutMs);
+    }
+
     if (await picker.isVisible().catch(() => false)) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
     }
     if ((await countIngredientChips(page)) <= chipsBefore) {
       throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
-        `Reference image ${name} was uploaded but never appeared as an ingredient of the prompt.`, { file });
+        `Reference image ${name} was ${picked ? 'picked' : 'uploaded'} but never appeared as an ingredient of the prompt.`, { file });
     }
     attached.push(file);
+    if (picked) reused.push(file);
   }
   // Dialogs steal focus; hand it back to the editor.
   await promptEditor(page).click().catch(() => {});
-  return { attached, dialogs };
+  return { attached, reused, dialogs };
+}
+
+// Confirm button of Flow's media dialog ("Seleccionar contenido multimedia"),
+// which tools such as Grid Architect open for their reference slots.
+const ADD_MEDIA_RE = /^\s*(?:Agregar contenido multimedia|Add media)\s*$/i;
+
+/**
+ * In Flow's media dialog, already open, select `file`: the project's existing
+ * asset of that file name, else a fresh upload. Then confirm the dialog.
+ * The caller checks that the tool received it.
+ * @returns {Promise<{reused: boolean}>}
+ */
+export async function chooseMediaInDialog(page, file, { uploadTimeoutMs = UPLOAD_TIMEOUT_MS } = {}) {
+  const name = path.basename(file);
+  const picker = page.locator(PICKER).first();
+  await picker.waitFor({ state: 'visible', timeout: 10000 });
+
+  let index = await findExistingRow(page, name);
+  const reused = index !== -1;
+  if (!reused) {
+    await searchPicker(page, '');
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 10000 }),
+      picker.locator('button').filter({ hasText: /^upload/ }).first().click(),
+    ]);
+    await chooser.setFiles(file);
+    logger.info('Reference image sent to Flow', { file });
+    index = await waitForUploadedRow(page, name, 0, uploadTimeoutMs);
+    if (index === -1) {
+      throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
+        `Reference image ${name} did not finish uploading within ${Math.round(uploadTimeoutMs / 1000)} s. Nothing was generated.`,
+        { file });
+    }
+  }
+  await picker.locator('[role="option"]').nth(index).click();
+  await page.waitForTimeout(500);
+  const confirm = page.locator('mat-dialog-container button').filter({ hasText: ADD_MEDIA_RE }).first();
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  await picker.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+  return { reused };
 }
 
 /** Scroll the grid to the top, where Flow puts the newest media. */
