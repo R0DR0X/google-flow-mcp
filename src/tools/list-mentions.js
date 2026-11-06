@@ -1,13 +1,16 @@
 import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { takeScreenshot } from '../utils/screenshots.js';
+import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { PROMPT_EDITOR_SELECTOR } from '../browser/selectors.js';
 import { ensureProjectInContext } from '../navigation/project-navigator.js';
 import { listMentionOptions } from '../navigation/mentions.js';
+import { openProjectGrid } from '../video/flow-video-ui.js';
 
 /**
- * List the names available in Google Flow's "@" reference popup —
- * i.e. the images and characters in the current project that can be
- * used as ingredients via @name in an image/video prompt.
+ * List what Flow's "@" picker offers in the project's main prompt: images,
+ * characters, uploads and so on, each as { name, type, type_label }. The
+ * prompt's text is left as it was.
  */
 export async function handleListMentionOptions(args = {}) {
   const page = getPage();
@@ -16,39 +19,29 @@ export async function handleListMentionOptions(args = {}) {
     name: args.project_name,
     campaign: args.campaign,
   });
+  // The project grid's prompt, never a character or scene editor's.
+  await openProjectGrid(page);
 
-  // Find a prompt input to open the "@" popup from
-  const promptCandidates = [
-    page.locator('[contenteditable="true"]:visible').first(),
-    page.locator('textarea:visible').first(),
-  ];
-
-  let promptInput = null;
-  for (const candidate of promptCandidates) {
-    if (await candidate.isVisible().catch(() => false)) {
-      promptInput = candidate;
-      break;
-    }
+  const editor = page.locator(PROMPT_EDITOR_SELECTOR).first();
+  if (!(await editor.isVisible().catch(() => false))) {
+    const screenshot = await takeScreenshot(page, 'list-mentions-no-editor');
+    throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, 'Could not find the project\'s prompt editor.', { screenshot });
   }
 
-  if (!promptInput) {
-    await takeScreenshot(page, 'no-prompt-input-for-mentions');
-    return {
-      status: 'error',
-      message: 'Could not find a prompt input to open the @ reference popup from.',
-      screenshot: await takeScreenshot(page, 'list-mentions-error'),
-    };
+  const references = await listMentionOptions(page, editor);
+  if (references === null) {
+    const screenshot = await takeScreenshot(page, 'list-mentions-no-picker');
+    throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, 'Typing "@" did not open Flow\'s reference picker.', { screenshot });
   }
-
-  const names = await listMentionOptions(page, promptInput);
-  logger.info('Listed @ mention options', { count: names.length });
+  logger.info('Listed @ mention options', { count: references.length });
 
   return {
     status: 'success',
-    references: names,
-    message: names.length > 0
-      ? `Found ${names.length} reference(s) available via @name.`
-      : 'No references found — the @ popup may not have opened, or the project has no images/characters yet.',
+    references,
+    names: references.map((r) => r.name),
+    message: references.length > 0
+      ? `Found ${references.length} reference(s) available via @name.`
+      : 'The @ picker opened but the project has no images or characters yet.',
     screenshot: await takeScreenshot(page, 'mention-options'),
   };
 }

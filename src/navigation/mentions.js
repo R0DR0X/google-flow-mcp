@@ -1,242 +1,197 @@
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
-import { inputSelectorFor, selectorFor } from '../browser/selectors.js';
+import { labelTexts } from '../browser/selectors.js';
+import {
+  cleanMentionOption,
+  isMentionPickerOpen,
+  findMentionRow,
+  mentionTriggerText,
+  addedTrailingChars,
+} from '../characters/mention-rules.js';
 
-// Typing "@" in a Flow prompt opens a large asset-picker PANEL — not a small
-// inline dropdown. The panel has:
-//  - a "Search assets" input to filter
-//  - category tabs (All / Images / Characters / Avatar / Uploads)
-//  - a list of result rows (thumbnail + title + type, e.g. "Cat wearing
-//    space suit fl... / Image")
-//  - (sometimes) a preview pane on the right + an "Add to Prompt" button
-//
-// ⚠️  Two insertion behaviours exist depending on the project/UI version:
-//  A) DIRECT INSERT (default): clicking a result item immediately inserts
-//     the reference as a chip/tag and closes the panel.
-//  B) PREVIEW + CONFIRM: clicking selects a preview; a separate
-//     "Add to Prompt" click is required to confirm.
-//  insertMentionReference() handles both automatically.
+// Typing "@" in Flow's ProseMirror prompt opens the ingredient picker
+// (live es-419 DOM, 2026-11-06):
+//   flow-add-menu-popover-content
+//     input "Buscar activos"                 filters the rows
+//     [role=option] .asset-title / .type-subtitle   one row per asset
+// Clicking a row inserts <span class="mention-chip" data-mention-id=…> into
+// the editor (plus an ingredient chip) and closes the picker; the "@" is
+// replaced. Closing the picker with Escape drops the "@" as well. "@" only
+// triggers at the start of a word: "warm light@" stays plain text.
+// The header's own search box is never part of the picker.
 
-const SEARCH_INPUT_SELECTORS = [
-  inputSelectorFor('search'),
-  'input[type="search"]:visible',
-];
+const PICKER = 'flow-add-menu-popover-content';
+const ROWS = `${PICKER} [role="option"]`;
+const CHIPS = '[data-mention-id]';
 
-const ADD_TO_PROMPT_SELECTORS = [selectorFor('addToPrompt', { tags: ['button'] })];
+const ADD_TO_PROMPT_RE = new RegExp(
+  labelTexts('addToPrompt').map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+  'i',
+);
 
-const RESULT_ITEM_SELECTORS = [
-  '[role="listitem"]',
-  '[role="option"]',
-  '[role="button"]',
-  '[class*="asset-item"]',
-  '[class*="media-item"]',
-  '[class*="grid"] > div',
-  'li',
-];
-
-// Result rows render as "<title><type label>" concatenated with no
-// separator in textContent (e.g. "Cow in spaceImage"). Strip the trailing
-// type label so the returned name matches the actual asset title.
-const TYPE_LABEL_SUFFIXES = ['Image', 'Character', 'Video', 'Scene', 'Avatar', 'Audio', 'Upload'];
-
-function stripTypeLabelSuffix(text) {
-  for (const suffix of TYPE_LABEL_SUFFIXES) {
-    if (text.length > suffix.length && text.endsWith(suffix)) {
-      return text.slice(0, -suffix.length).trim();
-    }
-  }
-  return text;
+async function readPicker(page) {
+  return page.evaluate(({ picker }) => {
+    const el = document.querySelector(picker);
+    const visible = !!el && !!(el.offsetWidth || el.offsetHeight);
+    const rows = el ? [...el.querySelectorAll('[role="option"]')] : [];
+    return {
+      pickerVisible: visible,
+      searchInPicker: !!el && !!el.querySelector('input'),
+      optionCount: rows.length,
+      rows: rows.map((row) => ({
+        title: row.querySelector('.asset-title')?.textContent ?? undefined,
+        subtitle: row.querySelector('.type-subtitle')?.textContent ?? undefined,
+        text: row.textContent || '',
+      })),
+    };
+  }, { picker: PICKER }).catch(() => ({ pickerVisible: false, searchInPicker: false, optionCount: 0, rows: [] }));
 }
 
-async function findVisible(page, selectors) {
-  for (const sel of selectors) {
-    const el = page.locator(sel).first();
-    if (await el.isVisible().catch(() => false)) return el;
-  }
-  return null;
+async function editorHasFocus(editor) {
+  return editor.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))
+    .catch(() => false);
+}
+
+const editorText = (editor) => editor.innerText().catch(() => '');
+
+/** Remove what was typed onto `before` to open the picker (" @", "@" or " "). */
+async function undoTrigger(page, editor, before) {
+  const count = addedTrailingChars(before, await editorText(editor));
+  if (count === 0) return;
+  await editor.click();
+  if (!(await editorHasFocus(editor))) return;
+  await page.keyboard.press('Control+End');
+  for (let i = 0; i < count; i += 1) await page.keyboard.press('Backspace');
 }
 
 /**
- * Type "@" at the end of the given input to open Flow's asset-picker panel.
- * Returns { searchInput } if the panel opened, or null if it didn't
- * (and removes the stray "@" in that case).
+ * Type "@" as a new word at the end of the editor to open Flow's picker.
+ * @returns {Promise<{open: boolean, before: string}>} whether the picker
+ *   itself opened, and the prompt text from before the trigger
  */
-export async function openMentionPopup(page, inputLocator) {
-  await inputLocator.click();
-  await page.keyboard.press('End');
+export async function openMentionPopup(page, editor) {
+  await editor.click();
+  const before = await editorText(editor);
+  if (!(await editorHasFocus(editor))) {
+    logger.warn('The prompt editor did not take focus; "@" not typed');
+    return { open: false, before };
+  }
+  await page.keyboard.press('Control+End');
+  const trigger = mentionTriggerText(before);
+  if (trigger.startsWith(' ')) await page.keyboard.insertText(' ');
   await page.keyboard.type('@', { delay: 30 });
-  await page.waitForTimeout(900);
 
-  const searchInput = await findVisible(page, SEARCH_INPUT_SELECTORS);
-  const addBtn = await findVisible(page, ADD_TO_PROMPT_SELECTORS);
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(300);
+    if (isMentionPickerOpen(await readPicker(page))) return { open: true, before };
+  }
+  await undoTrigger(page, editor, before);
+  return { open: false, before };
+}
 
-  if (!searchInput && !addBtn) {
-    await page.keyboard.press('Backspace');
+/**
+ * Close the picker if it is open, then remove whatever is left of the
+ * trigger typed onto `before`.
+ */
+export async function closeMentionPopup(page, editor, before) {
+  if ((await readPicker(page)).pickerVisible) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+  if (editor && before !== undefined) await undoTrigger(page, editor, before);
+}
+
+/**
+ * Open the picker on the editor and read every reference it offers, without
+ * selecting anything. Returns null when the picker did not open.
+ * @returns {Promise<Array<{name: string, type: string, type_label: string}>|null>}
+ */
+export async function listMentionOptions(page, editor) {
+  const { open, before } = await openMentionPopup(page, editor);
+  if (!open) {
+    logger.warn('@ picker did not open — could not list references');
     return null;
   }
+  await page.waitForTimeout(800);
+  const { rows } = await readPicker(page);
+  await closeMentionPopup(page, editor, before);
 
-  return { searchInput, addBtn };
+  const seen = new Set();
+  return rows.map(cleanMentionOption).filter((o) => {
+    const key = `${o.type}:${o.name}`;
+    if (!o.name || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
- * Close the asset-picker panel (if open) and remove the trailing "@" left
- * in the prompt input.
+ * Insert an "@name" reference to an existing project asset into the editor:
+ * "@" → filter the picker by name → click the row with that exact title →
+ * check a mention chip appeared. Never picks a different asset.
+ * @returns {Promise<boolean>}
  */
-export async function closeMentionPopup(page, inputLocator) {
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
-  if (inputLocator) {
-    await inputLocator.click().catch(() => {});
-    await page.keyboard.press('End');
-  }
-  await page.keyboard.press('Backspace');
-}
-
-/**
- * Open the asset-picker panel on the given input and return the list of
- * available reference names (project images, characters, etc.), without
- * selecting anything. Leaves the input as it was.
- */
-export async function listMentionOptions(page, inputLocator) {
-  const popup = await openMentionPopup(page, inputLocator);
-  if (!popup) {
-    logger.warn('@ asset panel did not open — could not list references');
-    return [];
-  }
-
-  const rawNames = await page.evaluate((sels) => {
-    for (const sel of sels) {
-      const items = Array.from(document.querySelectorAll(sel));
-      const texts = items
-        .map(i => (i.textContent || '').trim())
-        .filter(t => t.length > 1 && t.length < 200);
-      if (texts.length) return texts;
-    }
-    return [];
-  }, RESULT_ITEM_SELECTORS);
-
-  const names = rawNames.map(stripTypeLabelSuffix).filter(Boolean);
-
-  await closeMentionPopup(page, inputLocator);
-  return names;
-}
-
-/**
- * Insert an "@name" reference (an existing project image, character, etc.)
- * into the given input via Flow's asset-picker panel.
- *
- * Flow flow: type "@" -> asset panel opens -> type the name into "Search
- * assets" -> click the matching result row -> click "Add to Prompt".
- *
- * Returns true if a reference was inserted, false otherwise.
- */
-export async function insertMentionReference(page, inputLocator, name) {
+export async function insertMentionReference(page, editor, name) {
   if (!name) return false;
   logger.info('Inserting @ mention reference', { name });
+  const chipsBefore = await editor.locator(CHIPS).count();
 
-  const popup = await openMentionPopup(page, inputLocator);
-  if (!popup) {
-    await takeScreenshot(page, 'mention-panel-not-found');
-    logger.warn('@ asset panel did not open', { name });
+  const { open, before } = await openMentionPopup(page, editor);
+  if (!open) {
+    await takeScreenshot(page, 'mention-picker-not-open');
+    logger.warn('@ picker did not open', { name });
     return false;
   }
 
-  // Filter results via the panel's "Search assets" box
-  if (popup.searchInput) {
-    await popup.searchInput.click();
-    await popup.searchInput.fill('');
-    await page.waitForTimeout(200);
-    await popup.searchInput.type(name, { delay: 30 });
-    await page.waitForTimeout(900);
+  const search = page.locator(`${PICKER} input`).first();
+  if (await search.isVisible().catch(() => false)) {
+    await search.fill(name);
+    await page.waitForTimeout(1000);
   }
 
-  // Click the result row whose text matches the requested name
-  let itemClicked = false;
-  for (const sel of RESULT_ITEM_SELECTORS) {
-    const item = page.locator(sel).filter({ hasText: name }).first();
-    if (await item.isVisible().catch(() => false)) {
-      await item.click();
-      itemClicked = true;
-      logger.info('Matched asset row by name', { name, selector: sel });
-      break;
-    }
-  }
-
-  // Fallback: names are often truncated ("Cat wearing space suit fl...")
-  // — if no exact match, click the first visible result row.
-  if (!itemClicked) {
-    for (const sel of RESULT_ITEM_SELECTORS) {
-      const item = page.locator(sel).first();
-      if (await item.isVisible().catch(() => false)) {
-        await item.click();
-        itemClicked = true;
-        logger.warn('No exact match, clicked first result row', { name, selector: sel });
-        break;
-      }
-    }
-  }
-
-  if (!itemClicked) {
-    await takeScreenshot(page, 'mention-item-not-found');
-    await closeMentionPopup(page, inputLocator);
-    logger.warn('No matching asset found in @ panel', { name });
+  const titles = (await readPicker(page)).rows.map((r) => r.title ?? cleanMentionOption(r).name);
+  const index = findMentionRow(titles, name);
+  if (index === -1) {
+    await takeScreenshot(page, 'mention-not-found');
+    await closeMentionPopup(page, editor, before);
+    logger.warn('No asset with that name in the @ picker', { name, offered: titles.slice(0, 20) });
     return false;
   }
+  await page.locator(ROWS).nth(index).click();
 
-  // Wait briefly for the UI to respond to the click
-  await page.waitForTimeout(600);
-
-  // ── UI Behaviour Detection ──────────────────────────────────────────────
-  // There are two possible behaviours after clicking a result item:
-  //
-  //  A) DIRECT INSERT (current default UI):
-  //     Clicking the item immediately inserts it as a chip/tag into the
-  //     prompt input AND closes the popup.  No further action needed.
-  //
-  //  B) PREVIEW + CONFIRM (older / alternate UI):
-  //     Clicking the item selects it for preview on the right pane and
-  //     keeps the panel open.  A separate "Add to Prompt" click is required.
-  //
-  // We detect which behaviour occurred by checking whether the panel is
-  // still visible.  If it closed → insertion already succeeded (A).
-  // If still open → we need to click "Add to Prompt" (B).
-  // ────────────────────────────────────────────────────────────────────────
-
-  // Check if the popup is still open by looking for the search input or Add to Prompt button
-  const panelStillOpen = await findVisible(page, [...SEARCH_INPUT_SELECTORS, ...ADD_TO_PROMPT_SELECTORS]);
-
-  if (!panelStillOpen) {
-    // Behaviour A: popup closed automatically → reference chip was inserted
-    logger.info('Mention reference inserted directly (popup closed after click)', { name });
-    return true;
+  // Older UIs keep the picker open with an "Add to prompt" button.
+  await page.waitForTimeout(800);
+  if ((await readPicker(page)).pickerVisible) {
+    const add = page.locator(`${PICKER} button`).filter({ hasText: ADD_TO_PROMPT_RE }).first();
+    if (await add.isVisible().catch(() => false)) await add.click();
   }
 
-  // Behaviour B: panel still open → look for "Add to Prompt" button
-  const addBtn = page.locator(ADD_TO_PROMPT_SELECTORS.join(', ')).first();
-  if (await addBtn.isVisible().catch(() => false)) {
-    await addBtn.click();
-    await page.waitForTimeout(500);
-    logger.info('Mention reference added to prompt via "Add to Prompt" button', { name });
-    return true;
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline && (await editor.locator(CHIPS).count()) <= chipsBefore) {
+    await page.waitForTimeout(300);
   }
-
-  // Panel is open but no "Add to Prompt" found — close it gracefully
-  await takeScreenshot(page, 'add-to-prompt-not-found');
-  await closeMentionPopup(page, inputLocator);
-  logger.warn('Panel still open but "Add to Prompt" not found; closed panel', { name });
-  return false;
+  const inserted = (await editor.locator(CHIPS).count()) > chipsBefore;
+  if (!inserted) {
+    await takeScreenshot(page, 'mention-chip-missing');
+    await closeMentionPopup(page, editor, before);
+    logger.warn('The @ reference was picked but no mention chip appeared', { name });
+    return false;
+  }
+  logger.info('Mention chip inserted', { name });
+  return true;
 }
 
 /**
- * Insert multiple "@name" references in sequence into the given input.
- * Returns { inserted: string[], failed: string[] }.
+ * Insert several "@name" references in turn.
+ * @returns {Promise<{inserted: string[], failed: string[]}>}
  */
-export async function insertMentionReferences(page, inputLocator, names = []) {
+export async function insertMentionReferences(page, editor, names = []) {
   const inserted = [];
   const failed = [];
   for (const name of names) {
     if (!name) continue;
-    const ok = await insertMentionReference(page, inputLocator, name);
+    const ok = await insertMentionReference(page, editor, name);
     if (ok) inserted.push(name); else failed.push(name);
   }
   return { inserted, failed };
