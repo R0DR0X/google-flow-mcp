@@ -207,3 +207,161 @@ test('two processes with no wait: exactly one wins, the other gets JOB_IN_PROGRE
   assert.equal(results.filter((r) => r.ok).length, 1, JSON.stringify(results));
   assert.deepEqual(results.filter((r) => !r.ok).map((r) => r.code), ['JOB_IN_PROGRESS']);
 });
+
+// Wrap fs calls so a test can run other acquirers at the exact moments a
+// takeover used to be vulnerable. Everything here runs synchronously, so the
+// interleaving is deterministic.
+function interleave(hooks) {
+  const real = {};
+  for (const name of Object.keys(hooks)) {
+    real[name] = fs[name];
+    fs[name] = function wrapped(...args) {
+      const result = real[name].apply(fs, args);
+      hooks[name](...args);
+      return result;
+    };
+  }
+  return () => Object.assign(fs, real);
+}
+
+test('a stale takeover racing a fresh holder never leaves two holders', async (t) => {
+  const file = tempLockFile(t);
+  const staleToken = 'stale-holder';
+  writeHolder(file, { pid: deadPid(), tool: 'flow_generate_video', startedAt: new Date().toISOString(), token: staleToken });
+
+  const acquirers = [];
+  let actor = 'A';
+  let readStale = false;
+  const usedFresh = new Set();
+  const run = (name, tool) => {
+    const prev = actor;
+    actor = name;
+    try {
+      acquirers.push(acquireTabLock(tool, { file, waitMs: 0 }));
+    } finally {
+      actor = prev;
+    }
+  };
+  // Whenever A or B leaves the lock slot empty, a fresh caller grabs it.
+  const freshCallerOnEmptySlot = () => {
+    if (actor === 'A' || actor === 'B') {
+      if (!usedFresh.has(actor) && !fs.existsSync(file)) {
+        usedFresh.add(actor);
+        run(`C-after-${actor}`, `fresh_after_${actor}`);
+      }
+    }
+  };
+
+  const restore = interleave({
+    // A has just read the stale lock: B takes it over before A acts.
+    readFileSync: (target) => {
+      if (actor === 'A' && !readStale && target === file) {
+        readStale = true;
+        run('B', 'stale_taker_b');
+      }
+    },
+    renameSync: freshCallerOnEmptySlot,
+    rmSync: freshCallerOnEmptySlot,
+    unlinkSync: freshCallerOnEmptySlot,
+  });
+  try {
+    acquirers.unshift(acquireTabLock('stale_taker_a', { file, waitMs: 0 }));
+  } finally {
+    restore();
+  }
+
+  const results = await Promise.allSettled(acquirers);
+  const holders = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  for (const r of results.filter((x) => x.status === 'rejected')) assert.equal(r.reason.code, 'JOB_IN_PROGRESS');
+
+  assert.ok(readStale, 'the race was driven');
+  assert.equal(holders.length, 1, `exactly one holder: ${holders.map((h) => h.holder.tool)}`);
+  assert.equal(readTabLock(file).token, holders[0].holder.token, 'the file names the one holder');
+
+  holders[0].release();
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [], 'no orphaned lock, mutex or aside file');
+});
+
+test('a holder that keeps beating is never taken over by age while alive', async (t) => {
+  const file = tempLockFile(t);
+  const lock = await acquireTabLock('flow_generate_video', { file, waitMs: 0, heartbeatMs: 40, staleMs: 300 });
+  await new Promise((r) => setTimeout(r, 700));
+
+  const holder = readTabLock(file);
+  assert.ok(Date.parse(holder.heartbeatAt) > Date.parse(holder.startedAt), 'heartbeatAt moves forward');
+  await assert.rejects(
+    acquireTabLock('flow_status', { file, waitMs: 0, staleMs: 300 }),
+    (err) => {
+      assert.equal(err.code, 'JOB_IN_PROGRESS');
+      // The message still reports how long the holder has had the tab.
+      assert.ok(err.details.holder.ageMs >= 700, `age from start: ${err.details.holder.ageMs}`);
+      return true;
+    },
+  );
+  assert.equal(readTabLock(file).token, lock.holder.token);
+
+  lock.release();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(fs.existsSync(file), false, 'the heartbeat stops with the release');
+});
+
+test('a live holder whose heartbeat stopped is taken over once it is stale', async (t) => {
+  const file = tempLockFile(t);
+  const startedAt = new Date(Date.now() - 60_000).toISOString();
+  const heartbeatAt = new Date(Date.now() - 10_000).toISOString();
+  writeHolder(file, { pid: process.pid, tool: 'flow_generate_video', startedAt, heartbeatAt, token: 'silent' });
+
+  const lock = await acquireTabLock('flow_status', { file, waitMs: 0, staleMs: 5_000 });
+  assert.equal(readTabLock(file).tool, 'flow_status');
+  lock.release();
+});
+
+test('a recent heartbeat keeps an old holder from being taken over', async (t) => {
+  const file = tempLockFile(t);
+  const startedAt = new Date(Date.now() - 15 * 60_000).toISOString();
+  const heartbeatAt = new Date(Date.now() - 1_000).toISOString();
+  writeHolder(file, { pid: process.pid, tool: 'flow_generate_video', startedAt, heartbeatAt, token: 'long-video' });
+
+  await assert.rejects(acquireTabLock('flow_status', { file, waitMs: 0, staleMs: 120_000 }), { code: 'JOB_IN_PROGRESS' });
+  assert.equal(readTabLock(file).token, 'long-video');
+});
+
+test('six processes racing over a stale lock: exactly one wins and nothing is left behind', async (t) => {
+  const file = tempLockFile(t);
+  writeHolder(file, { pid: deadPid(), tool: 'flow_generate_video', startedAt: new Date().toISOString(), token: 'dead' });
+  const env = { LOCK_FILE: file, START_AT: String(Date.now() + 800), HOLD_MS: '600', WAIT_MS: '0' };
+  const results = await Promise.all(Array.from({ length: 6 }, () => runChild(env)));
+
+  assert.equal(results.filter((r) => r.ok).length, 1, JSON.stringify(results));
+  assert.ok(results.filter((r) => !r.ok).every((r) => r.code === 'JOB_IN_PROGRESS'), JSON.stringify(results));
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+});
+
+test('six processes waiting for the tab hold it one at a time', async (t) => {
+  const file = tempLockFile(t);
+  writeHolder(file, { pid: deadPid(), tool: 'flow_generate_video', startedAt: new Date().toISOString(), token: 'dead' });
+  const env = { LOCK_FILE: file, START_AT: String(Date.now() + 800), HOLD_MS: '120', WAIT_MS: '15000' };
+  const results = await Promise.all(Array.from({ length: 6 }, () => runChild(env)));
+
+  assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+  const spans = results.sort((a, b) => a.t0 - b.t0);
+  for (let i = 1; i < spans.length; i += 1) {
+    assert.ok(spans[i].t0 >= spans[i - 1].t1, `overlap: ${JSON.stringify(spans)}`);
+  }
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+});
+
+test('a mutex and recovery claim left by a dead process do not block takeovers', async (t) => {
+  const file = tempLockFile(t);
+  const dead = deadPid();
+  writeHolder(file, { pid: dead, tool: 'flow_generate_video', startedAt: new Date().toISOString(), token: 'dead' });
+  const mutex = { pid: dead, startedAt: new Date().toISOString(), token: 'dead-mutex' };
+  writeHolder(`${file}.mutex`, mutex);
+  const claimName = `${file}.mutex.claim.${(await import('node:crypto')).createHash('sha1').update(JSON.stringify(mutex)).digest('hex').slice(0, 12)}`;
+  writeHolder(claimName, { pid: dead, startedAt: new Date().toISOString(), token: 'dead-claim' });
+
+  const lock = await acquireTabLock('flow_status', { file, waitMs: 3_000, pollMs: 20 });
+  assert.equal(readTabLock(file).tool, 'flow_status');
+  lock.release();
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+});

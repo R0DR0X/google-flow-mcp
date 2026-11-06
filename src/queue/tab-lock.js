@@ -14,7 +14,9 @@ import { get, getFlowHome } from '../utils/config.js';
  *
  * The lock is a file created atomically (hard link of a fully written temp
  * file, which fails if the target exists). It records who holds the tab, so a
- * caller that has to give up can say which tool, pid and for how long.
+ * caller that has to give up can say which tool, pid and for how long. Its
+ * holder refreshes heartbeatAt while it works; a lock whose pid is dead, or
+ * whose heartbeat is older than tabLockStaleMs, is taken over.
  */
 
 // Tools that never touch the page. Everything else holds the tab lock.
@@ -26,13 +28,18 @@ const TAB_FREE_TOOLS = new Set([
 ]);
 
 const DEFAULT_WAIT_MS = 20000;
-const DEFAULT_STALE_MARGIN_MS = 60000;
+const DEFAULT_STALE_MS = 120000;
+const DEFAULT_HEARTBEAT_MS = 15000;
 const DEFAULT_POLL_MS = 250;
+// The mutex guards a few synchronous file operations, so a live holder keeps
+// it for microseconds. Past this age its holder is frozen or its pid reused.
+const MUTEX_STALE_MS = 10000;
+const MUTEX_WAIT_MS = 2000;
 
 // Locks this process holds, so an exit mid-call does not strand the tab.
 const held = new Map();
 process.once('exit', () => {
-  for (const [token, file] of held) releaseIfOwned(file, token);
+  for (const [token, entry] of held) releaseIfOwned(entry.file, token);
 });
 
 export function toolNeedsTab(name) {
@@ -47,9 +54,10 @@ function settings(opts) {
   return {
     file: opts.file || tabLockPath(),
     waitMs: opts.waitMs ?? get('tabLockWaitMs', DEFAULT_WAIT_MS),
-    // A job may legitimately run for jobTimeoutMs; past that plus a margin,
-    // its holder is presumed hung and the tab is taken back.
-    staleMs: opts.staleMs ?? (get('jobTimeoutMs', 300000) + get('tabLockStaleMarginMs', DEFAULT_STALE_MARGIN_MS)),
+    // A holder refreshes heartbeatAt every heartbeatMs while its process
+    // works, so only a hung or dead holder goes this long without a beat.
+    staleMs: opts.staleMs ?? get('tabLockStaleMs', DEFAULT_STALE_MS),
+    heartbeatMs: opts.heartbeatMs ?? get('tabLockHeartbeatMs', DEFAULT_HEARTBEAT_MS),
     pollMs: opts.pollMs ?? DEFAULT_POLL_MS,
   };
 }
@@ -74,20 +82,28 @@ function readRaw(file) {
   }
 }
 
+function ageSince(iso, now) {
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? null : Math.max(0, now - at);
+}
+
 function parseHolder(raw, now) {
   if (raw === null) return null;
   try {
     const holder = JSON.parse(raw);
-    const startedAt = Date.parse(holder.startedAt);
-    return { ...holder, ageMs: Number.isNaN(startedAt) ? null : Math.max(0, now - startedAt) };
+    return {
+      ...holder,
+      ageMs: ageSince(holder.startedAt, now),
+      heartbeatAgeMs: ageSince(holder.heartbeatAt ?? holder.startedAt, now),
+    };
   } catch {
-    // The lock is linked into place fully written, so unreadable content is
+    // Records are linked into place fully written, so unreadable content is
     // debris, not a lock being created.
-    return { pid: null, tool: 'unknown', startedAt: null, token: null, ageMs: null, corrupt: true };
+    return { pid: null, tool: 'unknown', startedAt: null, token: null, ageMs: null, heartbeatAgeMs: null, corrupt: true };
   }
 }
 
-/** Who holds the tab right now, or null. Adds ageMs to the stored record. */
+/** Who holds the tab right now, or null. Adds ageMs (since start) and heartbeatAgeMs. */
 export function readTabLock(file = tabLockPath(), now = Date.now()) {
   return parseHolder(readRaw(file), now);
 }
@@ -95,7 +111,7 @@ export function readTabLock(file = tabLockPath(), now = Date.now()) {
 function isStale(holder, staleMs) {
   if (holder.corrupt) return true;
   if (!isProcessAlive(holder.pid)) return true;
-  return holder.ageMs === null || holder.ageMs > staleMs;
+  return holder.heartbeatAgeMs === null || holder.heartbeatAgeMs > staleMs;
 }
 
 function tryCreate(file, record) {
@@ -113,27 +129,95 @@ function tryCreate(file, record) {
   }
 }
 
-// Move a stale lock out of the way. Two waiters can both judge the same lock
-// stale; rename is atomic, so only one of them moves it. If what we moved is
-// not the lock we judged (someone re-locked in between), put it back.
-function takeOver(file, staleRaw) {
-  const aside = `${file}.stale.${process.pid}.${crypto.randomUUID().slice(0, 8)}`;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(pause, 0, 0, ms);
+}
+
+function isAbandoned(owner) {
+  return owner.corrupt || !isProcessAlive(owner.pid) || owner.ageMs === null || owner.ageMs > MUTEX_STALE_MS;
+}
+
+// Remove a mutex whose holder died. Only the caller that wins the claim file
+// for that exact record may remove it, and nothing else can replace a mutex
+// that still exists, so the check and the removal cannot be split by a rival.
+function recoverMutex(mutex, raw) {
+  const claim = `${mutex}.claim.${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12)}`;
+  const record = { pid: process.pid, startedAt: new Date().toISOString(), token: crypto.randomUUID() };
+  if (!tryCreate(claim, record)) {
+    // A claim outlives its creator only if that process died mid-recovery.
+    const other = readRaw(claim);
+    if (other !== null && isAbandoned(parseHolder(other, Date.now()))) fs.rmSync(claim, { force: true });
+    return;
+  }
   try {
-    fs.renameSync(file, aside);
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    throw err;
+    if (readRaw(mutex) === raw) fs.rmSync(mutex, { force: true });
+  } finally {
+    fs.rmSync(claim, { force: true });
   }
-  if (readRaw(aside) !== staleRaw) {
-    try { fs.linkSync(aside, file); } catch { /* a newer lock already took the slot */ }
+}
+
+/**
+ * Run fn while holding the lock's mutex, a second exclusive file. Every change
+ * to an existing lock (takeover, heartbeat, release) happens under it, so a
+ * lock is only ever removed by someone who has just re-read it.
+ * Returns false, without running fn, if the mutex stays busy.
+ */
+function withMutex(file, fn) {
+  const mutex = `${file}.mutex`;
+  const record = { pid: process.pid, startedAt: new Date().toISOString(), token: crypto.randomUUID() };
+  const deadline = Date.now() + MUTEX_WAIT_MS;
+  while (!tryCreate(mutex, record)) {
+    const raw = readRaw(mutex);
+    if (raw !== null && isAbandoned(parseHolder(raw, Date.now()))) recoverMutex(mutex, raw);
+    if (Date.now() >= deadline) return false;
+    sleepSync(2);
   }
-  fs.rmSync(aside, { force: true });
+  try {
+    fn();
+    return true;
+  } finally {
+    if (parseHolder(readRaw(mutex), Date.now())?.token === record.token) fs.rmSync(mutex, { force: true });
+  }
+}
+
+// Remove the lock we judged stale, but only if it is still that holder and
+// still stale once re-read under the mutex. Whoever removes it then competes
+// for the empty slot like any other caller.
+function takeOver(file, staleRaw, staleMs) {
+  const judged = parseHolder(staleRaw, Date.now());
+  withMutex(file, () => {
+    const raw = readRaw(file);
+    if (raw === null) return;
+    const current = parseHolder(raw, Date.now());
+    const same = judged.corrupt ? raw === staleRaw : current.token === judged.token;
+    if (same && isStale(current, staleMs)) fs.rmSync(file, { force: true });
+  });
+}
+
+// Rewrite our own record with a fresh heartbeatAt. The rename replaces the
+// file atomically; the mutex guarantees it is still ours when we do.
+function beat(file, token) {
+  withMutex(file, () => {
+    const current = parseHolder(readRaw(file), Date.now());
+    if (!current || current.token !== token) return;
+    const { ageMs, heartbeatAgeMs, ...record } = current;
+    const tmp = `${file}.${process.pid}.${token}.beat`;
+    fs.writeFileSync(tmp, JSON.stringify({ ...record, heartbeatAt: new Date().toISOString() }));
+    fs.renameSync(tmp, file);
+  });
 }
 
 function releaseIfOwned(file, token) {
+  const entry = held.get(token);
+  if (entry) clearInterval(entry.timer);
   held.delete(token);
-  const holder = readTabLock(file);
-  if (holder && holder.token === token) fs.rmSync(file, { force: true });
+  const removeIfMine = () => {
+    const holder = readTabLock(file);
+    if (holder && holder.token === token) fs.rmSync(file, { force: true });
+  };
+  // Without the mutex (its holder hung) we still release what is ours.
+  if (!withMutex(file, removeIfMine)) removeIfMine();
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -158,18 +242,22 @@ function busyError(holder, waitedMs, file) {
  * @returns {{ release: () => void, holder: object }}
  */
 export async function acquireTabLock(tool, opts = {}) {
-  const { file, waitMs, staleMs, pollMs } = settings(opts);
+  const { file, waitMs, staleMs, heartbeatMs, pollMs } = settings(opts);
+  const startedAt = new Date().toISOString();
   const record = {
     pid: process.pid,
     tool,
-    startedAt: new Date().toISOString(),
+    startedAt,
+    heartbeatAt: startedAt,
     token: crypto.randomUUID(),
   };
   const started = Date.now();
 
   for (;;) {
     if (tryCreate(file, record)) {
-      held.set(record.token, file);
+      const timer = setInterval(() => beat(file, record.token), heartbeatMs);
+      timer.unref();
+      held.set(record.token, { file, timer });
       return { holder: record, release: () => releaseIfOwned(file, record.token) };
     }
 
@@ -177,7 +265,7 @@ export async function acquireTabLock(tool, opts = {}) {
     if (raw === null) continue; // released between our attempt and the read
     const holder = parseHolder(raw, Date.now());
     if (isStale(holder, staleMs)) {
-      takeOver(file, raw);
+      takeOver(file, raw, staleMs);
       continue;
     }
 
