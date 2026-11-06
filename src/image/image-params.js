@@ -48,3 +48,26 @@ export function imageUuid(url) {
   const match = String(url || '').match(/(?:\/image\/|[?&]name=)([0-9a-f]{8}-[0-9a-f-]{27,})/i);
   return match ? match[1] : null;
 }
+
+// Flow's grid serves images through /asb/<token>=<options>, the same image
+// server options as googleusercontent: "s512-rw" is a 512 px webp thumbnail,
+// "s0" the original size. Other options (video frames: "mm,22,15") are kept.
+const SIZED_IMAGE = /^(https:\/\/(?:flow\.google\.com\/asb|[a-z0-9-]+\.googleusercontent\.com)\/[^?#=]+)(?:=((?:s|w|h)\d+[a-z0-9-]*))?$/i;
+
+/** The full-size original of a Flow thumbnail URL; any other URL unchanged. */
+export function fullSizeImageUrl(url) {
+  if (!url) return url;
+  const match = String(url).match(SIZED_IMAGE);
+  return match ? `${match[1]}=s0` : url;
+}
+
+/**
+ * What a generation reports for its new image tiles (readImageTiles): the
+ * media uuid Flow puts on each image, and a URL that fetches it at full size.
+ */
+export function describeGeneratedImages(tiles) {
+  return {
+    uuids: tiles.map((t) => t.mediaId || imageUuid(t.src)),
+    urls: tiles.map((t) => fullSizeImageUrl(t.src)),
+  };
+}

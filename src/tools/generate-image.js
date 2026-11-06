@@ -9,7 +9,7 @@ import { ensureProjectInContext } from '../navigation/project-navigator.js';
 import { insertMentionReferences } from '../navigation/mentions.js';
 import { get } from '../utils/config.js';
 import { handleDownloadLatest } from './download-latest.js';
-import { resolveImageModel, normalizeImageRatio, imageUuid } from '../image/image-params.js';
+import { resolveImageModel, normalizeImageRatio, describeGeneratedImages } from '../image/image-params.js';
 import { assertImageGenerateSafe } from '../image/image-safety.js';
 import { normalizeQuantity, normalizeReferenceImages, sanitizePromptText } from '../video/video-params.js';
 import {
@@ -244,8 +244,8 @@ export async function handleGenerateImage(args) {
     }
     logger.info('Generated images detected', { count: fresh.length });
 
-    const generatedImageUuids = fresh.map((t) => imageUuid(t.src) || t.key);
-    const imageUrls = fresh.map((t) => t.src);
+    // The tiles show 512 px thumbnails; report the uuids and full-size URLs.
+    const { uuids: generatedImageUuids, urls: imageUrls } = describeGeneratedImages(fresh);
     const projectUrl = page.url();
 
     // STEP 14: Save to disk in the same call.

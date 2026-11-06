@@ -6,6 +6,7 @@ import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { getFlowHome } from '../utils/config.js';
 import { extractProjectId } from '../navigation/project-navigator.js';
+import { fullSizeImageUrl } from '../image/image-params.js';
 import {
   openProjectGrid,
   scrollGridToTop,
@@ -93,7 +94,7 @@ async function latestMediaUrls(page, count) {
 
   const urls = [];
   for (const tile of latest) {
-    const url = tile.type === 'video' ? await resolveVideoUrl(page, tile.key) : tile.src;
+    const url = tile.type === 'video' ? await resolveVideoUrl(page, tile.key) : fullSizeImageUrl(tile.src);
     if (url) urls.push(url);
   }
   if (urls.length === 0) {
@@ -124,6 +125,9 @@ export async function handleDownloadLatest(args = {}) {
       urls = await latestMediaUrls(page, count);
     }
 
+    // A grid thumbnail URL (an older result, or one copied off the page)
+    // still saves the full-size original.
+    urls = urls.map(fullSizeImageUrl);
     logger.info('Downloading media by URL', { count: urls.length });
     const context = getContext();
     if (!context) {

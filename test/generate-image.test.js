@@ -6,6 +6,8 @@ import {
   resolveImageModel,
   normalizeImageRatio,
   imageUuid,
+  fullSizeImageUrl,
+  describeGeneratedImages,
 } from '../src/image/image-params.js';
 import {
   parseSettingsChip,
@@ -18,7 +20,7 @@ import {
   parseCreditEstimate,
 } from '../src/video/video-state.js';
 import { assertImageGenerateSafe } from '../src/image/image-safety.js';
-import { clickNewConfirmButton, countConfirmButtons } from '../src/video/flow-video-ui.js';
+import { clickNewConfirmButton, countConfirmButtons, readImageTiles } from '../src/video/flow-video-ui.js';
 import { handleGenerateImage } from '../src/tools/generate-image.js';
 import { setPage } from '../src/browser/connect.js';
 
@@ -276,4 +278,48 @@ test('reference_images that do not exist fail before Flow is touched', async () 
   } finally {
     setPage(null);
   }
+});
+
+// ─── full-size results ─────────────────────────────────────────────────────
+
+// Live 2026-11-06: a grid tile is <img src="/asb/<token>=s512-rw"
+// data-media-id="<uuid>">, a 512x512 webp; "=s0" serves the original.
+const ASB = 'https://flow.google.com/asb/ANqvLOaP5_-0-F655NcfvbIRZ6kSPoteTJgYfcnCvu2o';
+const UUID = '699945f3-2a6a-4889-ad52-83459abe2622';
+
+test('a thumbnail URL is turned into its full-size original', () => {
+  assert.equal(fullSizeImageUrl(`${ASB}=s512-rw`), `${ASB}=s0`);
+  assert.equal(fullSizeImageUrl(`${ASB}=w400-h300-rw`), `${ASB}=s0`);
+  assert.equal(fullSizeImageUrl(`${ASB}=s0`), `${ASB}=s0`);
+  assert.equal(fullSizeImageUrl(ASB), `${ASB}=s0`);
+  // Not a sized image URL: left alone.
+  const signed = `https://flow-content.google/image/${UUID}?Expires=1&Signature=x`;
+  assert.equal(fullSizeImageUrl(signed), signed);
+  assert.equal(fullSizeImageUrl('https://flow.google.com/asb/VIDEO=mm,22,15'), 'https://flow.google.com/asb/VIDEO=mm,22,15');
+  assert.equal(fullSizeImageUrl(null), null);
+});
+
+test('image tiles carry the media uuid Flow puts on the image', async () => {
+  const img = { naturalWidth: 512, currentSrc: `${ASB}=s512-rw`, dataset: { mediaId: UUID }, getAttribute: () => `${ASB}=s512-rw` };
+  const tile = { querySelector: (sel) => (sel === 'img[src]' ? img : null) };
+  const page = {
+    evaluate: async (fn) => {
+      globalThis.document = { querySelectorAll: () => [tile] };
+      try { return fn(); } finally { delete globalThis.document; }
+    },
+  };
+  const [read] = await readImageTiles(page);
+  assert.equal(read.mediaId, UUID);
+  assert.equal(read.key, ASB);
+});
+
+test('generated images are reported by uuid and full-size URL, not by thumbnail', () => {
+  const tiles = [
+    { src: `${ASB}=s512-rw`, mediaId: UUID, key: ASB },
+    { src: `https://flow-content.google/image/${UUID.replace('6', '7')}?Expires=1`, mediaId: null, key: 'k' },
+  ];
+  const { uuids, urls } = describeGeneratedImages(tiles);
+  assert.deepEqual(uuids, [UUID, UUID.replace('6', '7')]);
+  assert.deepEqual(urls, [`${ASB}=s0`, tiles[1].src]);
+  for (const id of uuids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f-]{27}$/);
 });

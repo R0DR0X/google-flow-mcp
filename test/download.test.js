@@ -45,8 +45,8 @@ function evaluateWith(document) {
   };
 }
 
-function imageTile(src) {
-  const img = { naturalWidth: 512, currentSrc: src, getAttribute: (n) => (n === 'src' ? src : null) };
+function imageTile(src, mediaId = null) {
+  const img = { naturalWidth: 512, currentSrc: src, dataset: mediaId ? { mediaId } : {}, getAttribute: (n) => (n === 'src' ? src : null) };
   return { tagName: 'FLOW-IMAGE-TILE', querySelector: (sel) => (sel === 'img[src]' ? img : null) };
 }
 
@@ -140,4 +140,25 @@ test('an explicit urls call still fetches exactly those URLs', async () => {
   setContext(context);
   await assert.rejects(handleDownloadLatest({ urls: ['https://x/a', 'https://x/b'] }), /None of the 2 URL\(s\) could be fetched/);
   assert.deepEqual(context.requested, ['https://x/a', 'https://x/b']);
+});
+
+// The grid shows each image as a 512 px webp thumbnail (/asb/<token>=s512-rw,
+// seen live 2026-11-06); "=s0" asks the same URL for the full-size original.
+const ASB = 'https://flow.google.com/asb/ANqvLOaP5_-0-F655NcfvbIRZ6kSPoteTJgYfcnCvu2o';
+
+test('with no urls the newest image is fetched at full size, never as the grid thumbnail', async () => {
+  setPage(gridPage({ images: [imageTile(`${ASB}=s512-rw`, '699945f3-2a6a-4889-ad52-83459abe2622')] }));
+  const context = fakeContext({});
+  setContext(context);
+  await assert.rejects(handleDownloadLatest({}), /None of the 1 URL\(s\) could be fetched/);
+  assert.deepEqual(context.requested, [`${ASB}=s0`]);
+});
+
+test('a thumbnail URL passed in urls is fetched at full size; other URLs are fetched as given', async () => {
+  setPage(gridPage());
+  const context = fakeContext({});
+  setContext(context);
+  const video = 'https://flow.google.com/asb/VIDEOTOKEN=mm,22,15';
+  await assert.rejects(handleDownloadLatest({ urls: [`${ASB}=s512-rw`, `${ASB}=w400-h300`, video, `${IMG}/u?Expires=1`] }));
+  assert.deepEqual(context.requested, [`${ASB}=s0`, `${ASB}=s0`, video, `${IMG}/u?Expires=1`]);
 });

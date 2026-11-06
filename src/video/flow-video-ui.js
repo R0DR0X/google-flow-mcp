@@ -749,7 +749,7 @@ export async function readImageTiles(page) {
   const raw = await page.evaluate(() => [...document.querySelectorAll('flow-image-tile')].map((tile) => {
     const img = tile.querySelector('img[src]');
     const ready = !!img && !tile.querySelector('flow-pending-tile') && img.naturalWidth > 0;
-    return { src: img ? img.currentSrc || img.getAttribute('src') : null, ready };
+    return { src: img ? img.currentSrc || img.getAttribute('src') : null, mediaId: img?.dataset?.mediaId || null, ready };
   })).catch(() => []);
   return raw.map((t, index) => ({ ...t, index, key: t.ready ? mediaKey(t.src) : null }));
 }
