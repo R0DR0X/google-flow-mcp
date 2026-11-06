@@ -365,3 +365,37 @@ test('a mutex and recovery claim left by a dead process do not block takeovers',
   lock.release();
   assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
 });
+
+test('a lock won after a long wait is fresh, not already stale', async (t) => {
+  const file = tempLockFile(t);
+  const first = await acquireTabLock('flow_generate_video', { file, waitMs: 0, staleMs: 300, heartbeatMs: 50 });
+  setTimeout(() => first.release(), 600);
+  const second = await acquireTabLock('flow_status', { file, waitMs: 2_000, pollMs: 20, staleMs: 300, heartbeatMs: 10_000 });
+  await assert.rejects(acquireTabLock('flow_screenshot', { file, waitMs: 0, staleMs: 300 }), { code: 'JOB_IN_PROGRESS' });
+  assert.equal(readTabLock(file).token, second.holder.token);
+  second.release();
+});
+
+test('a holder whose call never settles stops beating after maxHoldMs', async (t) => {
+  const file = tempLockFile(t);
+  await acquireTabLock('flow_generate_video', { file, waitMs: 0, staleMs: 300, heartbeatMs: 50, maxHoldMs: 400 });
+  await new Promise((r) => setTimeout(r, 1_000));
+  const lock = await acquireTabLock('flow_status', { file, waitMs: 0, staleMs: 300 });
+  assert.equal(readTabLock(file).tool, 'flow_status');
+  lock.release();
+});
+
+test('a heartbeat that fails to write does not crash the process', async (t) => {
+  const file = tempLockFile(t);
+  const lock = await acquireTabLock('flow_generate_video', { file, waitMs: 0, staleMs: 5_000, heartbeatMs: 30 });
+  const realWrite = fs.writeFileSync;
+  t.after(() => { fs.writeFileSync = realWrite; });
+  fs.writeFileSync = (target, ...rest) => {
+    if (String(target).endsWith('.beat')) throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+    return realWrite(target, ...rest);
+  };
+  await new Promise((r) => setTimeout(r, 150));
+  fs.writeFileSync = realWrite;
+  assert.equal(readTabLock(file).token, lock.holder.token);
+  lock.release();
+});

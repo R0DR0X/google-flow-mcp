@@ -58,6 +58,9 @@ function settings(opts) {
     // works, so only a hung or dead holder goes this long without a beat.
     staleMs: opts.staleMs ?? get('tabLockStaleMs', DEFAULT_STALE_MS),
     heartbeatMs: opts.heartbeatMs ?? get('tabLockHeartbeatMs', DEFAULT_HEARTBEAT_MS),
+    // A call that never settles stops beating after this long, so its lock
+    // goes stale instead of blocking every other process forever.
+    maxHoldMs: opts.maxHoldMs ?? get('jobTimeoutMs', 300000),
     pollMs: opts.pollMs ?? DEFAULT_POLL_MS,
   };
 }
@@ -242,20 +245,28 @@ function busyError(holder, waitedMs, file) {
  * @returns {{ release: () => void, holder: object }}
  */
 export async function acquireTabLock(tool, opts = {}) {
-  const { file, waitMs, staleMs, heartbeatMs, pollMs } = settings(opts);
-  const startedAt = new Date().toISOString();
-  const record = {
-    pid: process.pid,
-    tool,
-    startedAt,
-    heartbeatAt: startedAt,
-    token: crypto.randomUUID(),
-  };
+  const { file, waitMs, staleMs, heartbeatMs, maxHoldMs, pollMs } = settings(opts);
+  const record = { pid: process.pid, tool, startedAt: null, heartbeatAt: null, token: crypto.randomUUID() };
   const started = Date.now();
 
   for (;;) {
+    // Stamp each attempt, not the start of the wait: a lock won after a long
+    // wait must not be born already stale.
+    record.startedAt = record.heartbeatAt = new Date().toISOString();
     if (tryCreate(file, record)) {
-      const timer = setInterval(() => beat(file, record.token), heartbeatMs);
+      const wonAt = Date.now();
+      const timer = setInterval(() => {
+        if (Date.now() - wonAt > maxHoldMs) {
+          clearInterval(timer);
+          return;
+        }
+        try {
+          beat(file, record.token);
+        } catch {
+          // A failed beat (e.g. disk full) only ages the lock; it must never
+          // throw from a timer and crash the MCP process.
+        }
+      }, heartbeatMs);
       timer.unref();
       held.set(record.token, { file, timer });
       return { holder: record, release: () => releaseIfOwned(file, record.token) };
