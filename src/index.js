@@ -15,6 +15,7 @@ import { handleFlowOpen } from './tools/flow-open.js';
 import { handleFlowStatus } from './tools/flow-status.js';
 import { handleGenerateImage } from './tools/generate-image.js';
 import { handleGenerateVideo } from './tools/generate-video.js';
+import { handleCompileVideoPrompt, COMPILE_VIDEO_PROMPT_TOOL } from './tools/compile-video-prompt.js';
 import { handleDownloadLatest } from './tools/download-latest.js';
 import { handleCreateCharacter } from './tools/create-character.js';
 import { handleImportCharacter } from './tools/import-character.js';
@@ -95,6 +96,7 @@ const TOOL_DEFINITIONS = [
       required: ['prompt'],
     },
   },
+  COMPILE_VIDEO_PROMPT_TOOL,
   {
     name: 'flow_generate_video',
     description: 'Set up a video generation in Google Flow. Fills prompt, selects Omni Flash or Veo model, configures settings. NOTE: Does NOT click final Generate (paid feature — stops at ready-to-generate).',
@@ -358,6 +360,11 @@ async function handleToolCall(name, args) {
 
     case 'flow_generate_image': {
       const result = await handleGenerateImage(args);
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    }
+
+    case 'flow_compile_video_prompt': {
+      const result = handleCompileVideoPrompt(args);
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
     }
 
