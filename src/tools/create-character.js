@@ -8,6 +8,7 @@ import { detectPageElements } from '../browser/safe-actions.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
 import { renameCharacterTitle } from '../navigation/character-rename.js';
+import { selectorFor, inputSelectorFor, ariaTerms, iconNames, matchesLabel, PROMPT_EDITOR_SELECTOR } from '../browser/selectors.js';
 
 export async function handleCreateCharacter(args) {
   const job = jobQueue.createJob('create_character', {
@@ -40,22 +41,14 @@ export async function handleCreateCharacter(args) {
     // The form has a textarea/contenteditable with a placeholder or aria-label about character description.
     // Note: some versions use a plain <p> with placeholder text as a styling trick.
     const onCreateForm = await page.locator(
-      '[placeholder*="Describe your character" i], ' +
-      '[data-placeholder*="Describe your character" i], ' +
-      '[aria-label*="Describe your character" i], ' +
-      '[contenteditable="true"]:visible'
+      `${PROMPT_EDITOR_SELECTOR}, ${inputSelectorFor('describeCharacter')}, [contenteditable="true"]:visible`
     ).first().isVisible().catch(() => false);
 
     if (!onCreateForm) {
       // Otherwise, the project already has characters — look for a button
       // to open the "New character" creation form.
-      // Common labels: "New character", "New Character", "Create character", "add" FAB
       const newCharLocator = page.locator(
-        'button:has-text("New character"), ' +
-        'button:has-text("New Character"), ' +
-        'button[aria-label*="new character" i], ' +
-        'button[aria-label*="create character" i], ' +
-        'a:has-text("New character")'
+        selectorFor('newCharacter', { tags: ['button', 'a'] })
       ).first();
 
       if (!await newCharLocator.isVisible().catch(() => false)) {
@@ -78,9 +71,10 @@ export async function handleCreateCharacter(args) {
     // Fill character description
     // Try specific selectors first, then fall back to any visible text input
     const descCandidates = [
-      page.locator('[placeholder*="Describe your character" i]').first(),
-      page.locator('[data-placeholder*="Describe your character" i]').first(),
-      page.locator('[aria-label*="Describe" i]').first(),
+      // Slate marker first: the box has no placeholder and no aria-label, so
+      // this structural anchor is the only reliable — and language-free — one.
+      page.locator(PROMPT_EDITOR_SELECTOR).first(),
+      page.locator(inputSelectorFor('describeCharacter')).first(),
       page.locator('[contenteditable="true"]:visible').first(),
       page.locator('textarea:visible').first(),
     ];
@@ -165,13 +159,10 @@ export async function handleCreateCharacter(args) {
     // a button near the text input that looks like a send/submit button.
     let submitBtn = null;
     const submitSelectors = [
-      'button:has-text("arrow_forward")',
-      'button[aria-label*="Create character" i]',
-      'button[aria-label*="create" i]',
-      'button:has-text("Create")',
-      'button[aria-label*="Submit" i]',
-      'button[aria-label*="Send" i]',
-      'button[aria-label*="Generate" i]',
+      selectorFor('newCharacter', { tags: ['button'] }),
+      selectorFor('submit', { tags: ['button'] }),
+      selectorFor('create', { tags: ['button'] }),
+      selectorFor('generate', { tags: ['button'] }),
       'button[type="submit"]',
     ];
     for (const sel of submitSelectors) {
@@ -185,25 +176,32 @@ export async function handleCreateCharacter(args) {
 
     // JS fallback: find any button that contains a right-arrow SVG or material icon
     if (!submitBtn) {
-      const submitBtnHandle = await page.evaluateHandle(() => {
+      // The label terms are passed in rather than hardcoded, so this fallback
+      // speaks whatever languages config/ui-labels.json covers.
+      const submitTerms = [
+        ...ariaTerms('submit'),
+        ...ariaTerms('create'),
+        ...ariaTerms('generate'),
+      ].map((t) => t.toLowerCase());
+      const submitIcons = [...iconNames('submit'), ...iconNames('create'), ...iconNames('generate')];
+
+      const submitBtnHandle = await page.evaluateHandle(({ terms, icons }) => {
         const buttons = Array.from(document.querySelectorAll('button'));
         // Look for buttons with an SVG containing a right-pointing path, or
         // a span/mat-icon with text content that is the arrow glyph (font render)
         return buttons.find(btn => {
           if (!btn.offsetParent) return false; // not visible
-          // aria-label fallback
           const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-          if (label.includes('send') || label.includes('create') || label.includes('submit') || label.includes('generate')) return true;
+          if (terms.some(t => label.includes(t))) return true;
           // Check for material icon span inside button
           const spans = Array.from(btn.querySelectorAll('span, mat-icon, [class*="icon"]'));
           return spans.some(s => {
             const txt = s.textContent || '';
             // arrow_forward glyph in material icon font
-            return txt.includes('\uE5C8') || txt.trim() === 'arrow_forward' ||
-                   txt.includes('send') || txt.includes('chevron_right');
+            return txt.includes('\uE5C8') || icons.some(i => txt.trim() === i || txt.includes(i));
           });
         }) || null;
-      }).catch(() => null);
+      }, { terms: submitTerms, icons: submitIcons }).catch(() => null);
 
       if (submitBtnHandle) {
         submitBtn = page.locator('button').filter({ has: page.locator('[class*="icon"], mat-icon, span') }).first();
@@ -319,8 +317,12 @@ export async function handleListCharacters() {
   await page.waitForTimeout(2000);
 
   const elements = await detectPageElements(page);
+  // Filter out the creation controls so only real characters are listed —
+  // in whatever language the account is served in.
   const characterCards = elements.buttons.filter(b =>
-    !b.text.includes('New') && !b.text.includes('Create') && b.text.length > 2
+    !matchesLabel(b.text, 'newCharacter') &&
+    !matchesLabel(b.text, 'create') &&
+    b.text.length > 2
   );
 
   return {

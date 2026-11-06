@@ -8,11 +8,63 @@ const JOB_TIMEOUT = get('jobTimeoutMs', 300000);
 /**
  * Simple single-job queue. Only one job can run at a time.
  */
-class JobQueue {
-  constructor() {
+export class JobQueue {
+  /**
+   * @param {number} timeoutMs - how long a job may stay unfinished before the
+   *   queue gives up on it and reopens the slot.
+   */
+  constructor(timeoutMs = JOB_TIMEOUT) {
+    this.timeoutMs = timeoutMs;
     this.currentJob = null;
     this.jobs = new Map();
     this.listeners = new Map();
+    this.timer = null;
+  }
+
+  /**
+   * Fail the active job if it has outlived the timeout.
+   *
+   * Only completeJob and failJob clear the slot, so a run that dies without
+   * reaching either — a hung generation, a browser that goes away mid-click —
+   * used to leave `currentJob` in "running" forever, and every later call
+   * bounced off JOB_IN_PROGRESS until the server was restarted by hand. This
+   * closes that hole: the queue reopens on its own.
+   *
+   * @returns {object|null} the reaped job, or null if nothing was stale.
+   */
+  reapStaleJob() {
+    const job = this.currentJob;
+    if (!job || (job.status !== 'running' && job.status !== 'queued')) return null;
+
+    const startedAt = Date.parse(job.startedAt || job.createdAt);
+    if (Number.isNaN(startedAt)) return null;
+    // Tolerance: setTimeout may fire a hair early, and without it the timer
+    // callback would find the job "not yet stale" and never look again.
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < this.timeoutMs - 50) return null;
+
+    logger.warn('Job exceeded its timeout — failing it to unblock the queue', {
+      jobId: job.id,
+      type: job.type,
+      elapsedMs: elapsed,
+      timeoutMs: this.timeoutMs,
+    });
+    return this.failJob(
+      job.id,
+      new FlowError(
+        ErrorCodes.GENERATION_TIMEOUT,
+        `Job ${job.id} (${job.type}) exceeded the ${this.timeoutMs}ms timeout and was abandoned. ` +
+          'The queue is free again; retry the request.',
+        { jobId: job.id, timeoutMs: this.timeoutMs }
+      )
+    );
+  }
+
+  clearTimer() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
   }
 
   generateId() {
@@ -24,6 +76,10 @@ class JobQueue {
    * Throws JOB_IN_PROGRESS if another job is already active.
    */
   createJob(type, params = {}) {
+    // Backstop for the timer: if it was lost (or the process was asleep), a
+    // stale job is still cleared here before it can block this request.
+    this.reapStaleJob();
+
     if (this.currentJob && this.currentJob.status === 'running') {
       throw new FlowError(
         ErrorCodes.JOB_IN_PROGRESS,
@@ -58,6 +114,10 @@ class JobQueue {
     if (!job) throw new Error(`Job not found: ${id}`);
     job.status = 'running';
     job.startedAt = new Date().toISOString();
+    this.clearTimer();
+    this.timer = setTimeout(() => this.reapStaleJob(), this.timeoutMs);
+    // Never hold the process open just to watch a job.
+    this.timer.unref?.();
     this.emit('start', job);
     return job;
   }
@@ -70,6 +130,7 @@ class JobQueue {
     job.result = result;
     job.progress = 100;
     this.currentJob = null;
+    this.clearTimer();
     this.emit('complete', job);
     logger.info('Job completed', { jobId: id, type: job.type });
     return job;
@@ -85,6 +146,7 @@ class JobQueue {
     job.completedAt = new Date().toISOString();
     job.error = error instanceof Error ? { message: error.message, code: error.code, stack: error.stack } : { message: String(error) };
     this.currentJob = null;
+    this.clearTimer();
     this.emit('failed', job);
     logger.error('Job failed', { jobId: id, type: job.type, error: job.error.message });
     return job;
@@ -112,12 +174,15 @@ class JobQueue {
   }
 
   reset() {
+    this.clearTimer();
     this.currentJob = null;
     this.jobs.clear();
     logger.info('Job queue has been forcibly reset.');
   }
 
   getStatus() {
+    // So flow_queue_status never reports a zombie as an active job.
+    this.reapStaleJob();
     return {
       hasActiveJob: this.currentJob?.status === 'running' || this.currentJob?.status === 'queued',
       currentJob: this.currentJob ? {

@@ -7,6 +7,7 @@ import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { ensureProjectInContext, extractProjectId, buildProjectUrl } from '../navigation/project-navigator.js';
+import { inputSelectorFor } from '../browser/selectors.js';
 
 /**
  * Import a character from a saved JSON file (args.file_path).
@@ -73,7 +74,7 @@ export async function handleImportCharacter(args) {
   }
 
   if (characterName) {
-    const nameInput = await page.$('input[placeholder*="Name" i], input[aria-label*="Name" i]');
+    const nameInput = await page.$(inputSelectorFor('characterName'));
     if (nameInput) {
       await nameInput.click();
       await nameInput.fill('');

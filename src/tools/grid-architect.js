@@ -6,6 +6,7 @@ import { detectPageElements } from '../browser/safe-actions.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
+import { selectorFor } from '../browser/selectors.js';
 import fs from 'fs';
 
 export async function handleUseGridArchitect(args) {
@@ -31,7 +32,7 @@ export async function handleUseGridArchitect(args) {
 
     // Find and click Grid Architect within tools
     const gaLocator = page.locator(
-      'a:has-text("Grille"), a:has-text("Grid"), button:has-text("Grille"), button:has-text("Grid"), text=Architect'
+      selectorFor('gridArchitect', { tags: ['a', 'button'] })
     ).first();
     if (await gaLocator.isVisible().catch(() => false)) {
       await gaLocator.click();

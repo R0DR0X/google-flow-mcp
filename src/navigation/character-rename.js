@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
+import { inputSelectorFor, labelTexts } from '../browser/selectors.js';
 
 /**
  * After a character is created, Flow navigates to
@@ -11,9 +12,8 @@ export async function renameCharacterTitle(page, newName) {
   logger.info('Renaming character...', { newName });
 
   const inputSelectors = [
-    'input[placeholder*="Character Name" i]',
-    'input[placeholder="Character Name"]',
-    'input[value*="Character" i]',
+    inputSelectorFor('characterName'),
+    ...labelTexts('untitledCharacter').map((t) => `input[value*="${t}" i]`),
   ];
 
   for (const sel of inputSelectors) {
@@ -40,9 +40,12 @@ export async function renameCharacterTitle(page, newName) {
   const titleSelectors = [
     'h1[contenteditable]',
     'h2[contenteditable]',
-    'h1:has-text("Untitled Character")',
-    'h2:has-text("Untitled Character")',
-    '[contenteditable]:has-text("Untitled Character")',
+    // The placeholder title is localised, so match every known wording.
+    ...labelTexts('untitledCharacter').flatMap((t) => [
+      `h1:has-text("${t}")`,
+      `h2:has-text("${t}")`,
+      `[contenteditable]:has-text("${t}")`,
+    ]),
   ];
 
   for (const sel of titleSelectors) {

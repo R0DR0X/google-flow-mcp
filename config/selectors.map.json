@@ -1,133 +1,406 @@
 {
   "_description": "UI selectors map for Google Flow. Discovered via flow_discover_ui. Update when Flow UI changes.",
-  "_lastUpdated": "2026-05-31T03:01:18.043Z",
+  "_lastUpdated": "2026-11-03T04:41:37.704Z",
   "main": {
-    "url": "https://labs.google/fx/tools/flow",
-    "title": "Flow",
-    "discoveredAt": "2026-05-31T03:01:18.043Z",
+    "url": "https://flow.google.com/",
+    "title": "Google Flow: Estudio creativo de IA para videos, imágenes y herramientas personalizadas",
+    "discoveredAt": "2026-10-22T14:15:05.978Z",
     "selectors": {
       "buttons": [
         {
-          "text": "help_outlinedCentre d'aide FlowCentre d'aide Flow",
+          "text": "help",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Ayuda sobre el producto",
           "dataTestId": null
         },
         {
           "text": "more_vert",
           "visible": true,
-          "tag": "I",
-          "ariaLabel": null,
+          "tag": "BUTTON",
+          "ariaLabel": "Más opciones",
           "dataTestId": null
         },
         {
           "text": "PRO",
           "visible": true,
-          "tag": "BUTTON",
-          "ariaLabel": null,
+          "tag": "DIV",
+          "ariaLabel": "Detalles de la cuenta",
           "dataTestId": null
         },
         {
-          "text": "closeFermerFermer",
+          "text": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresí",
+          "visible": true,
+          "tag": "A",
+          "ariaLabel": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresía de Google",
+          "dataTestId": null
+        },
+        {
+          "text": "RSVP Here",
           "visible": true,
           "tag": "BUTTON",
           "ariaLabel": null,
           "dataTestId": null
         },
         {
-          "text": "Try Omni now",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 1",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 1",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 2",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 2",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 3",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 3",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 4",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 4",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 5",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 5",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 6",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 6",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "close",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Descartar banner",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "delete",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Borrar proyecto",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "delete",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Borrar proyecto",
           "dataTestId": null
         },
         {
-          "text": "add_2Nouveau projet",
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "addProyecto nuevo",
           "visible": false,
           "tag": "BUTTON",
           "ariaLabel": null,
@@ -145,32 +418,53 @@
       ],
       "links": [
         {
-          "text": "Flow",
-          "href": "/fx/fr/tools/flow",
+          "text": "Skip to main content",
+          "href": "#main-content",
+          "visible": false
+        },
+        {
+          "text": "Google Flow",
+          "href": "/",
           "visible": true
         },
         {
-          "text": "tvFlow TV",
+          "text": "Flow Music",
+          "href": "https://www.flowmusic.app/?utm_source=flow",
+          "visible": true
+        },
+        {
+          "text": "tvFlow TV",
           "href": "https://labs.google/flow/tv",
           "visible": true
         }
       ],
       "headings": [
         {
+          "level": "H1",
+          "text": "Google Flow"
+        },
+        {
           "level": "H2",
-          "text": "Introducing Gemini Omni Flash"
+          "text": "Long Live the Process"
         }
       ],
-      "modelTexts": [
-        "For a limited time, explore Gemini Omni Flash for 50% fewer credits. Ends 6/1.",
-        "Introducing Gemini Omni Flash",
-        "Try Omni now"
-      ],
+      "modelTexts": [],
       "ratioTexts": [
-        "Cinematic realism, powerful editing, world knowledge: try our latest video generation model! For a limited time, explore the new model for 50% fewer credits. Ends 6/1.",
-        "31 mai, 04:58",
-        "31 mai, 04:45",
-        "31 mai, 04:44"
+        "oct 09 - 19:36",
+        "oct 09 - 02:35",
+        "oct 08 - 21:27",
+        "oct 07, 08:49 a. m.",
+        "oct 07 - 03:57",
+        "sept 15, 10:54 a. m.",
+        "Sep 09 - 23:54",
+        "sept 07 - 20:13",
+        "21-ago., 03:37 p. m.",
+        "Aug 13, 08:14 AM",
+        "13 ago, 08:01",
+        "19-jul., 08:48 a. m.",
+        "19-jul., 08:45 a. m.",
+        "07 jul, 18:33",
+        "07 jul, 18:16"
       ]
     }
   },
@@ -197,132 +491,384 @@
     "selectors": {}
   },
   "image-generation": {
-    "url": "https://labs.google/fx/tools/flow",
-    "title": "Flow",
-    "discoveredAt": "2026-05-30T04:10:01.462Z",
+    "url": "https://flow.google.com/",
+    "title": "Google Flow: Estudio creativo de IA para videos, imágenes y herramientas personalizadas",
+    "discoveredAt": "2026-11-03T04:41:37.704Z",
     "selectors": {
       "buttons": [
         {
-          "text": "help_outlinedCentre d'aide FlowCentre d'aide Flow",
+          "text": "help",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Ayuda sobre el producto",
           "dataTestId": null
         },
         {
           "text": "more_vert",
           "visible": true,
-          "tag": "I",
-          "ariaLabel": null,
+          "tag": "BUTTON",
+          "ariaLabel": "Más opciones",
           "dataTestId": null
         },
         {
           "text": "PRO",
           "visible": true,
-          "tag": "BUTTON",
-          "ariaLabel": null,
+          "tag": "DIV",
+          "ariaLabel": "Detalles de la cuenta",
           "dataTestId": null
         },
         {
-          "text": "closeFermerFermer",
+          "text": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresí",
+          "visible": true,
+          "tag": "A",
+          "ariaLabel": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresía de Google",
+          "dataTestId": null
+        },
+        {
+          "text": "Start Creating",
           "visible": true,
           "tag": "BUTTON",
           "ariaLabel": null,
           "dataTestId": null
         },
         {
-          "text": "Try Omni now",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 1",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 1",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 2",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 2",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 3",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 3",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 4",
+          "text": "Ir al banner",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 4",
+          "ariaLabel": "Ir al banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 5",
+          "text": "close",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 5",
+          "ariaLabel": "Descartar banner",
           "dataTestId": null
         },
         {
-          "text": "Accéder à la bannière 6",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": "Accéder à la bannière 6",
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "delete",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Borrar proyecto",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "delete",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Borrar proyecto",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "editModifier le projet",
+          "text": "delete",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Borrar proyecto",
           "dataTestId": null
         },
         {
-          "text": "deleteSupprimer le projet",
+          "text": "edit",
           "visible": true,
           "tag": "BUTTON",
-          "ariaLabel": null,
+          "ariaLabel": "Editar el título del proyecto",
           "dataTestId": null
         },
         {
-          "text": "add_2Nouveau projet",
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Editar el título del proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Borrar proyecto",
+          "dataTestId": null
+        },
+        {
+          "text": "addProyecto nuevo",
           "visible": false,
           "tag": "BUTTON",
           "ariaLabel": null,
@@ -340,32 +886,508 @@
       ],
       "links": [
         {
-          "text": "Flow",
-          "href": "/fx/fr/tools/flow",
+          "text": "Skip to main content",
+          "href": "#main-content",
+          "visible": false
+        },
+        {
+          "text": "Google Flow",
+          "href": "/",
           "visible": true
         },
         {
-          "text": "tvFlow TV",
+          "text": "Flow Music",
+          "href": "https://www.flowmusic.app/?utm_source=flow",
+          "visible": true
+        },
+        {
+          "text": "tvFlow TV",
           "href": "https://labs.google/flow/tv",
           "visible": true
         }
       ],
       "headings": [
         {
+          "level": "H1",
+          "text": "Google Flow"
+        },
+        {
           "level": "H2",
-          "text": "Introducing Gemini Omni Flash"
+          "text": "Your Google AI plan now comes with 50 additional Flow credits daily."
         }
       ],
-      "modelTexts": [
-        "For a limited time, explore Gemini Omni Flash for 50% fewer credits. Ends 6/1.",
-        "Introducing Gemini Omni Flash",
-        "Try Omni now"
-      ],
+      "modelTexts": [],
       "ratioTexts": [
-        "Cinematic realism, powerful editing, world knowledge: try our latest video generation model! For a limited time, explore the new model for 50% fewer credits. Ends 6/1.",
-        "30 mai, 06:09",
-        "30 mai, 06:08",
-        "30 mai, 06:04"
+        "nov 03 - 04:40",
+        "oct 28 - 16:42",
+        "oct 22 - 14:15",
+        "oct 09 - 19:36",
+        "oct 09 - 02:35",
+        "oct 08 - 21:27",
+        "oct 07, 08:49 a. m.",
+        "oct 07 - 03:57",
+        "sept 15, 10:54 a. m.",
+        "Sep 09 - 23:54",
+        "sept 07 - 20:13",
+        "21-ago., 03:37 p. m.",
+        "Aug 13, 08:14 AM",
+        "13 ago, 08:01",
+        "19-jul., 08:48 a. m."
+      ]
+    }
+  },
+  "video-generation": {
+    "url": "https://flow.google.com/",
+    "title": "Google Flow - AI Creative Studio for Video, Images & Custom Tools",
+    "discoveredAt": "2026-09-09T23:56:12.614Z",
+    "selectors": {
+      "buttons": [
+        {
+          "text": "help",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Product help",
+          "dataTestId": null
+        },
+        {
+          "text": "more_vert",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "More options",
+          "dataTestId": null
+        },
+        {
+          "text": "PRO",
+          "visible": true,
+          "tag": "DIV",
+          "ariaLabel": "Account details",
+          "dataTestId": null
+        },
+        {
+          "text": "Google Account: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Google mem",
+          "visible": true,
+          "tag": "A",
+          "ariaLabel": "Google Account: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Google membership",
+          "dataTestId": null
+        },
+        {
+          "text": "Start Creating",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": null,
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "Go to banner",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Go to banner",
+          "dataTestId": null
+        },
+        {
+          "text": "close",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Dismiss banner",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "edit",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Edit project title",
+          "dataTestId": null
+        },
+        {
+          "text": "delete",
+          "visible": true,
+          "tag": "BUTTON",
+          "ariaLabel": "Delete project",
+          "dataTestId": null
+        },
+        {
+          "text": "addNew project",
+          "visible": false,
+          "tag": "BUTTON",
+          "ariaLabel": null,
+          "dataTestId": null
+        }
+      ],
+      "inputs": [],
+      "links": [
+        {
+          "text": "Skip to main content",
+          "href": "#main-content",
+          "visible": false
+        },
+        {
+          "text": "Google Flow",
+          "href": "/",
+          "visible": true
+        },
+        {
+          "text": "Flow Music",
+          "href": "https://www.flowmusic.app/?utm_source=flow",
+          "visible": true
+        },
+        {
+          "text": "tvFlow TV",
+          "href": "https://labs.google/flow/tv",
+          "visible": true
+        }
+      ],
+      "headings": [
+        {
+          "level": "H1",
+          "text": "Google Flow"
+        },
+        {
+          "level": "H2",
+          "text": "Your Google AI plan now comes with 50 additional Flow credits daily."
+        }
+      ],
+      "modelTexts": [],
+      "ratioTexts": [
+        "Sep 09 - 23:54",
+        "sept 07 - 20:13",
+        "21-ago., 03:37 p. m.",
+        "Aug 13, 08:14 AM",
+        "13 ago, 08:01",
+        "19-jul., 08:48 a. m.",
+        "19-jul., 08:45 a. m.",
+        "07 jul, 18:33",
+        "07 jul, 18:16",
+        "07 jul, 16:56",
+        "07 jul, 13:21",
+        "06-jul., 02:34 p. m.",
+        "03-jul, 02:00 a.m.",
+        "03-jul, 01:59 a.m.",
+        "02-jul., 03:35 p. m.",
+        "24 jun, 21:22",
+        "23 jun, 21:17",
+        "23 jun, 18:18"
       ]
     }
   }

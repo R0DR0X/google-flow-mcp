@@ -1,0 +1,1065 @@
+{
+  "_description": "Curated vocabulary for every Google Flow control this server clicks. Google serves Flow in the account's language (this account: es-419), so matching an English string is a bug waiting to happen.",
+  "_groundTruth": "Icons and Spanish labels marked _confirmed were read directly from the live DOM over CDP on 2026-08-13. They are not guesses. Several earlier guesses were WRONG: Characters is accessibility_new (not person), Tools is apps_spark_2 (not build), the generate button reads 'Crear' (not 'Generar'), and new project is 'Proyecto nuevo' (not 'Nuevo proyecto').",
+  "_notSelectorsMap": "config/selectors.map.json is an automatic dump written by flow_discover_ui and overwritten on every run. Never put curated selectors there.",
+  "_anchorPriority": [
+    "1. icons — Material Symbols ligature names, rendered as the button's leading text. Identical in every language.",
+    "2. aria  — case-insensitive aria-label substrings. Google localises these too.",
+    "3. text  — visible label per language. Last resort."
+  ],
+  "_howToExtend": "Add your language's string to the relevant list; nothing else changes. Every tool reads through src/browser/selectors.js.",
+  "labels": {
+    "download": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "download",
+        "file_download",
+        "save_alt"
+      ],
+      "aria": [
+        "baixar",
+        "descargar",
+        "download",
+        "télécharger"
+      ],
+      "text": {
+        "en": [
+          "Download"
+        ],
+        "es": [
+          "Descargar"
+        ],
+        "fr": [
+          "Télécharger"
+        ],
+        "pt": [
+          "Baixar"
+        ]
+      }
+    },
+    "generate": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "arrow_forward"
+      ],
+      "aria": [
+        "crear",
+        "create",
+        "criar",
+        "créer",
+        "generate"
+      ],
+      "text": {
+        "en": [
+          "Create",
+          "Generate"
+        ],
+        "es": [
+          "Crear"
+        ],
+        "fr": [
+          "Créer"
+        ],
+        "pt": [
+          "Criar"
+        ]
+      }
+    },
+    "create": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "add_2",
+        "add"
+      ],
+      "aria": [
+        "crear",
+        "create",
+        "criar",
+        "créer"
+      ],
+      "text": {
+        "en": [
+          "Create"
+        ],
+        "es": [
+          "Crear"
+        ],
+        "fr": [
+          "Créer"
+        ],
+        "pt": [
+          "Criar"
+        ]
+      }
+    },
+    "submit": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "arrow_forward",
+        "send",
+        "chevron_right"
+      ],
+      "aria": [
+        "crear",
+        "enviar",
+        "envoyer",
+        "send",
+        "submit"
+      ],
+      "text": {
+        "en": [
+          "Submit",
+          "Send"
+        ],
+        "es": [
+          "Enviar",
+          "Crear"
+        ],
+        "fr": [
+          "Envoyer"
+        ],
+        "pt": [
+          "Enviar"
+        ]
+      }
+    },
+    "accept": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "check",
+        "done"
+      ],
+      "aria": [
+        "accept",
+        "accepter",
+        "aceitar",
+        "aceptar",
+        "approve",
+        "aprobar",
+        "confirmar"
+      ],
+      "text": {
+        "en": [
+          "Accept",
+          "Approve"
+        ],
+        "es": [
+          "Aceptar",
+          "Aprobar",
+          "Confirmar"
+        ],
+        "fr": [
+          "Accepter"
+        ],
+        "pt": [
+          "Aceitar"
+        ]
+      }
+    },
+    "newProject": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "add_2"
+      ],
+      "aria": [
+        "new project",
+        "nouveau projet",
+        "novo projeto",
+        "proyecto nuevo"
+      ],
+      "text": {
+        "en": [
+          "New project"
+        ],
+        "es": [
+          "Proyecto nuevo"
+        ],
+        "fr": [
+          "Nouveau projet"
+        ],
+        "pt": [
+          "Novo projeto"
+        ]
+      }
+    },
+    "editProject": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "edit"
+      ],
+      "aria": [
+        "edit project",
+        "editar el proyecto",
+        "editar projeto",
+        "modifier le projet"
+      ],
+      "text": {
+        "en": [
+          "Edit project"
+        ],
+        "es": [
+          "Editar el proyecto"
+        ],
+        "fr": [
+          "Modifier le projet"
+        ],
+        "pt": [
+          "Editar projeto"
+        ]
+      }
+    },
+    "deleteProject": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "delete"
+      ],
+      "aria": [
+        "borrar proyecto",
+        "delete project",
+        "excluir projeto",
+        "supprimer le projet"
+      ],
+      "text": {
+        "en": [
+          "Delete project"
+        ],
+        "es": [
+          "Borrar proyecto"
+        ],
+        "fr": [
+          "Supprimer le projet"
+        ],
+        "pt": [
+          "Excluir projeto"
+        ]
+      }
+    },
+    "newCharacter": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "add_2"
+      ],
+      "aria": [
+        "crear",
+        "create character",
+        "new character",
+        "nouveau personnage",
+        "novo personagem"
+      ],
+      "text": {
+        "en": [
+          "New character",
+          "Create character"
+        ],
+        "es": [
+          "Crear"
+        ],
+        "fr": [
+          "Nouveau personnage"
+        ],
+        "pt": [
+          "Novo personagem"
+        ]
+      }
+    },
+    "describeCharacter": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [],
+      "aria": [
+        "descreva seu personagem",
+        "describe tu personaje",
+        "describe your character",
+        "décrivez votre personnage"
+      ],
+      "text": {
+        "en": [
+          "Describe your character"
+        ],
+        "es": [
+          "Describe tu personaje"
+        ],
+        "fr": [
+          "Décrivez votre personnage"
+        ],
+        "pt": [
+          "Descreva seu personagem"
+        ]
+      }
+    },
+    "untitledCharacter": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [],
+      "aria": [
+        "personagem sem título",
+        "personaje sin título",
+        "personnage sans titre",
+        "untitled character"
+      ],
+      "text": {
+        "en": [
+          "Untitled Character"
+        ],
+        "es": [
+          "Personaje sin título"
+        ],
+        "fr": [
+          "Personnage sans titre"
+        ],
+        "pt": [
+          "Personagem sem título"
+        ]
+      }
+    },
+    "characterName": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [],
+      "aria": [
+        "character name",
+        "name",
+        "nom du personnage",
+        "nombre",
+        "nombre del personaje",
+        "nome do personagem"
+      ],
+      "text": {
+        "en": [
+          "Character Name",
+          "Name"
+        ],
+        "es": [
+          "Nombre del personaje",
+          "Nombre"
+        ],
+        "fr": [
+          "Nom du personnage"
+        ],
+        "pt": [
+          "Nome do personagem"
+        ]
+      }
+    },
+    "newScene": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "add_2",
+        "movie"
+      ],
+      "aria": [
+        "crear",
+        "new scene",
+        "nouvelle scène",
+        "nova cena",
+        "nueva escena"
+      ],
+      "text": {
+        "en": [
+          "New Scene"
+        ],
+        "es": [
+          "Crear",
+          "Nueva escena"
+        ],
+        "fr": [
+          "Nouvelle scène"
+        ],
+        "pt": [
+          "Nova cena"
+        ]
+      }
+    },
+    "rename": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "edit",
+        "drive_file_rename_outline"
+      ],
+      "aria": [
+        "cambiar nombre",
+        "edit",
+        "editar el proyecto",
+        "rename",
+        "renombrar",
+        "renomear",
+        "renommer"
+      ],
+      "text": {
+        "en": [
+          "Rename",
+          "Edit"
+        ],
+        "es": [
+          "Editar el proyecto",
+          "Cambiar nombre",
+          "Renombrar"
+        ],
+        "fr": [
+          "Renommer"
+        ],
+        "pt": [
+          "Renomear"
+        ]
+      }
+    },
+    "moreOptions": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "more_vert",
+        "more_horiz"
+      ],
+      "aria": [
+        "mais opções",
+        "more",
+        "more options",
+        "más",
+        "más opciones",
+        "plus d'options"
+      ],
+      "text": {
+        "en": [
+          "More options",
+          "More"
+        ],
+        "es": [
+          "Más opciones",
+          "Más"
+        ],
+        "fr": [
+          "Plus d'options"
+        ],
+        "pt": [
+          "Mais opções"
+        ]
+      }
+    },
+    "settings": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "tune",
+        "settings_2",
+        "settings"
+      ],
+      "aria": [
+        "configuración",
+        "configurações",
+        "paramètres",
+        "settings",
+        "ver configuración",
+        "view settings"
+      ],
+      "text": {
+        "en": [
+          "Settings",
+          "View settings"
+        ],
+        "es": [
+          "Configuración",
+          "Ver configuración"
+        ],
+        "fr": [
+          "Paramètres"
+        ],
+        "pt": [
+          "Configurações"
+        ]
+      }
+    },
+    "search": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "search"
+      ],
+      "aria": [
+        "buscar",
+        "pesquisar",
+        "rechercher",
+        "search",
+        "search assets"
+      ],
+      "text": {
+        "en": [
+          "Search",
+          "Search assets"
+        ],
+        "es": [
+          "Buscar"
+        ],
+        "fr": [
+          "Rechercher"
+        ],
+        "pt": [
+          "Pesquisar"
+        ]
+      }
+    },
+    "sortFilter": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "filter_list"
+      ],
+      "aria": [
+        "classificar e filtrar",
+        "ordenar y filtrar",
+        "sort and filter",
+        "trier et filtrer"
+      ],
+      "text": {
+        "en": [
+          "Sort and filter"
+        ],
+        "es": [
+          "Ordenar y filtrar"
+        ],
+        "fr": [
+          "Trier et filtrer"
+        ],
+        "pt": [
+          "Classificar e filtrar"
+        ]
+      }
+    },
+    "addMedia": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "add"
+      ],
+      "aria": [
+        "add from project",
+        "add media",
+        "adicionar mídia",
+        "agregar archivo multimedia",
+        "agregar desde el proyecto",
+        "ajouter un média"
+      ],
+      "text": {
+        "en": [
+          "Add media",
+          "Add from project"
+        ],
+        "es": [
+          "Agregar archivo multimedia",
+          "Agregar desde el proyecto"
+        ],
+        "fr": [
+          "Ajouter un média"
+        ],
+        "pt": [
+          "Adicionar mídia"
+        ]
+      }
+    },
+    "upload": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "upload"
+      ],
+      "aria": [
+        "fazer upload",
+        "importer",
+        "subir",
+        "upload"
+      ],
+      "text": {
+        "en": [
+          "Upload"
+        ],
+        "es": [
+          "Subir"
+        ],
+        "fr": [
+          "Importer"
+        ],
+        "pt": [
+          "Fazer upload"
+        ]
+      }
+    },
+    "addToPrompt": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "add"
+      ],
+      "aria": [
+        "add to prompt",
+        "adicionar ao prompt",
+        "agregar al mensaje",
+        "ajouter au prompt",
+        "añadir al prompt"
+      ],
+      "text": {
+        "en": [
+          "Add to Prompt"
+        ],
+        "es": [
+          "Agregar al mensaje",
+          "Añadir al prompt"
+        ],
+        "fr": [
+          "Ajouter au prompt"
+        ],
+        "pt": [
+          "Adicionar ao prompt"
+        ]
+      }
+    },
+    "back": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "arrow_back"
+      ],
+      "aria": [
+        "atrás",
+        "back",
+        "retour",
+        "voltar"
+      ],
+      "text": {
+        "en": [
+          "Back"
+        ],
+        "es": [
+          "Atrás"
+        ],
+        "fr": [
+          "Retour"
+        ],
+        "pt": [
+          "Voltar"
+        ]
+      }
+    },
+    "close": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "close"
+      ],
+      "aria": [
+        "cerrar",
+        "close",
+        "descartar",
+        "dismiss",
+        "dispensar",
+        "fermer"
+      ],
+      "text": {
+        "en": [
+          "Dismiss",
+          "Close"
+        ],
+        "es": [
+          "Descartar",
+          "Cerrar"
+        ],
+        "fr": [
+          "Fermer"
+        ],
+        "pt": [
+          "Dispensar"
+        ]
+      }
+    },
+    "expand": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "expand_content"
+      ],
+      "aria": [
+        "développer",
+        "expand",
+        "expandir"
+      ],
+      "text": {
+        "en": [
+          "Expand"
+        ],
+        "es": [
+          "Expandir"
+        ],
+        "fr": [
+          "Développer"
+        ],
+        "pt": [
+          "Expandir"
+        ]
+      }
+    },
+    "collapse": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "left_panel_close"
+      ],
+      "aria": [
+        "collapse",
+        "contraer",
+        "recolher",
+        "réduire"
+      ],
+      "text": {
+        "en": [
+          "Collapse"
+        ],
+        "es": [
+          "Contraer"
+        ],
+        "fr": [
+          "Réduire"
+        ],
+        "pt": [
+          "Recolher"
+        ]
+      }
+    },
+    "agentInstructions": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "article_spark"
+      ],
+      "aria": [
+        "agent instructions",
+        "instrucciones del agente",
+        "instructions de l'agent",
+        "instruções do agente"
+      ],
+      "text": {
+        "en": [
+          "Agent instructions"
+        ],
+        "es": [
+          "Instrucciones del agente"
+        ],
+        "fr": [
+          "Instructions de l'agent"
+        ],
+        "pt": [
+          "Instruções do agente"
+        ]
+      }
+    },
+    "allMedia": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "dashboard"
+      ],
+      "aria": [
+        "all media",
+        "todas as mídias",
+        "todo el contenido multimedia",
+        "tous les médias"
+      ],
+      "text": {
+        "en": [
+          "All media"
+        ],
+        "es": [
+          "Todo el contenido multimedia"
+        ],
+        "fr": [
+          "Tous les médias"
+        ],
+        "pt": [
+          "Todas as mídias"
+        ]
+      }
+    },
+    "images": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "image"
+      ],
+      "aria": [
+        "imagens",
+        "images",
+        "imágenes",
+        "ver imágenes",
+        "view images"
+      ],
+      "text": {
+        "en": [
+          "View images",
+          "Images"
+        ],
+        "es": [
+          "Ver imágenes",
+          "Imágenes"
+        ],
+        "fr": [
+          "Images"
+        ],
+        "pt": [
+          "Imagens"
+        ]
+      }
+    },
+    "characters": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "accessibility_new"
+      ],
+      "aria": [
+        "characters",
+        "personagens",
+        "personajes",
+        "personnages"
+      ],
+      "text": {
+        "en": [
+          "Characters"
+        ],
+        "es": [
+          "Personajes"
+        ],
+        "fr": [
+          "Personnages"
+        ],
+        "pt": [
+          "Personagens"
+        ]
+      }
+    },
+    "scenes": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "movie"
+      ],
+      "aria": [
+        "cenas",
+        "escenas",
+        "scenes",
+        "scènes",
+        "ver escenas",
+        "view scenes"
+      ],
+      "text": {
+        "en": [
+          "View scenes",
+          "Scenes"
+        ],
+        "es": [
+          "Ver escenas",
+          "Escenas"
+        ],
+        "fr": [
+          "Scènes"
+        ],
+        "pt": [
+          "Cenas"
+        ]
+      }
+    },
+    "tools": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "apps_spark_2"
+      ],
+      "aria": [
+        "ferramentas",
+        "herramientas",
+        "outils",
+        "tools"
+      ],
+      "text": {
+        "en": [
+          "Tools"
+        ],
+        "es": [
+          "Herramientas"
+        ],
+        "fr": [
+          "Outils"
+        ],
+        "pt": [
+          "Ferramentas"
+        ]
+      }
+    },
+    "trash": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "delete"
+      ],
+      "aria": [
+        "corbeille",
+        "lixeira",
+        "papelera",
+        "trash",
+        "ver papelera",
+        "view trash"
+      ],
+      "text": {
+        "en": [
+          "View Trash",
+          "Trash"
+        ],
+        "es": [
+          "Ver Papelera",
+          "Papelera"
+        ],
+        "fr": [
+          "Corbeille"
+        ],
+        "pt": [
+          "Lixeira"
+        ]
+      }
+    },
+    "image": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "image",
+        "photo"
+      ],
+      "aria": [
+        "image",
+        "imagem",
+        "imagen"
+      ],
+      "text": {
+        "en": [
+          "Image"
+        ],
+        "es": [
+          "Imagen"
+        ],
+        "fr": [
+          "Image"
+        ],
+        "pt": [
+          "Imagem"
+        ]
+      }
+    },
+    "video": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [
+        "movie",
+        "videocam"
+      ],
+      "aria": [
+        "video",
+        "vidéo",
+        "vídeo"
+      ],
+      "text": {
+        "en": [
+          "Video"
+        ],
+        "es": [
+          "Video",
+          "Vídeo"
+        ],
+        "fr": [
+          "Vidéo"
+        ],
+        "pt": [
+          "Vídeo"
+        ]
+      }
+    },
+    "gridArchitect": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "dashboard",
+        "grid_on",
+        "grid_view"
+      ],
+      "aria": [
+        "architect",
+        "cuadrícula",
+        "grade",
+        "grid",
+        "grid architect",
+        "grille"
+      ],
+      "text": {
+        "en": [
+          "Grid",
+          "Grid Architect",
+          "Architect"
+        ],
+        "es": [
+          "Cuadrícula"
+        ],
+        "fr": [
+          "Grille"
+        ],
+        "pt": [
+          "Grade"
+        ]
+      }
+    },
+    "batch": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "campaign_all"
+      ],
+      "aria": [
+        "batch",
+        "lot",
+        "lote"
+      ],
+      "text": {
+        "en": [
+          "Batch"
+        ],
+        "es": [
+          "Lote"
+        ],
+        "fr": [
+          "Lot"
+        ],
+        "pt": [
+          "Lote"
+        ]
+      }
+    },
+    "format": {
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "icons": [
+        "personal_recommendations"
+      ],
+      "aria": [
+        "format",
+        "formato"
+      ],
+      "text": {
+        "en": [
+          "Format"
+        ],
+        "es": [
+          "Formato"
+        ],
+        "fr": [
+          "Format"
+        ],
+        "pt": [
+          "Formato"
+        ]
+      }
+    },
+    "signIn": {
+      "_confirmed": "Best-effort; not yet observed live",
+      "icons": [],
+      "aria": [
+        "acceder",
+        "fazer login",
+        "iniciar sesión",
+        "se connecter",
+        "sign in"
+      ],
+      "text": {
+        "en": [
+          "Sign in"
+        ],
+        "es": [
+          "Iniciar sesión",
+          "Acceder"
+        ],
+        "fr": [
+          "Se connecter"
+        ],
+        "pt": [
+          "Fazer login"
+        ]
+      }
+    }
+  }
+}

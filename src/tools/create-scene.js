@@ -5,6 +5,7 @@ import { detectPageElements } from '../browser/safe-actions.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
 import { insertMentionReferences } from '../navigation/mentions.js';
+import { selectorFor, matchesLabel } from '../browser/selectors.js';
 
 export async function handleOpenScenes() {
   const page = getPage();
@@ -37,7 +38,7 @@ export async function handleCreateScene(args) {
 
   const elements = await detectPageElements(page);
   const newSceneLocator = page.locator(
-    'button:has-text("New Scene"), button:has-text("Create"), button:has-text("New")'
+    `${selectorFor('newScene', { tags: ['button'] })}, ${selectorFor('create', { tags: ['button'] })}`
   ).first();
 
   if (await newSceneLocator.isVisible().catch(() => false)) {
@@ -97,7 +98,7 @@ export async function handleListScenes() {
 
   const elements = await detectPageElements(page);
   const sceneCards = elements.buttons.filter(b =>
-    !b.text.includes('New') && !b.text.includes('Create') && b.text.length > 2
+    !matchesLabel(b.text, 'newScene') && !matchesLabel(b.text, 'create') && b.text.length > 2
   );
 
   return {

@@ -3,6 +3,7 @@ import { getPage } from '../browser/connect.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { get } from '../utils/config.js';
+import { matchesLabel } from '../browser/selectors.js';
 
 const FLOW_URL = get('flowUrl', 'https://labs.google/fx/tools/flow');
 
@@ -24,7 +25,7 @@ export async function handleFlowOpen(args) {
 
     // Detect if we're on a login page or the actual Flow
     const pageContent = await page.textContent('body') || '';
-    const isLoggedIn = !pageContent.includes('Sign in') && !currentUrl.includes('SignOut');
+    const isLoggedIn = !matchesLabel(pageContent, 'signIn') && !currentUrl.includes('SignOut');
     const isFlowPage = currentUrl.includes('labs.google/fx/tools/flow') || currentUrl.includes('labs.google');
 
     return {

@@ -5,6 +5,7 @@ import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { getFlowHome } from '../utils/config.js';
+import { selectorFor } from '../browser/selectors.js';
 
 const OUTPUT_DIR = path.join(getFlowHome() || process.cwd(), 'downloads');
 
@@ -80,15 +81,11 @@ export async function handleDownloadLatest(args = {}) {
       return { status: 'success', files, failed, directory: OUTPUT_DIR };
     }
 
-    // No URLs given: fall back to the on-page control. Match the label in both
-    // languages this account may be served in, plus the language-independent
-    // aria-label and icon attributes.
+    // No URLs given: fall back to the on-page control, matched through the
+    // shared vocabulary so it works whatever language the account is served in.
     logger.info('No URLs supplied; falling back to the page download control');
     const downloadBtnLocator = page
-      .locator(
-        'button:has-text("Download"), button:has-text("Descargar"), ' +
-          '[aria-label*="download" i], [aria-label*="descargar" i]',
-      )
+      .locator(selectorFor('download', { tags: ['button', 'a'] }))
       .first();
     const visible = await downloadBtnLocator.isVisible().catch(() => false);
     if (visible) {

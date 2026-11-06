@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
+import { inputSelectorFor, selectorFor } from '../browser/selectors.js';
 
 // Typing "@" in a Flow prompt opens a large asset-picker PANEL — not a small
 // inline dropdown. The panel has:
@@ -17,14 +18,11 @@ import { takeScreenshot } from '../utils/screenshots.js';
 //  insertMentionReference() handles both automatically.
 
 const SEARCH_INPUT_SELECTORS = [
-  'input[placeholder*="Search assets" i]',
-  'input[placeholder*="Search" i]:visible',
+  inputSelectorFor('search'),
+  'input[type="search"]:visible',
 ];
 
-const ADD_TO_PROMPT_SELECTORS = [
-  'button:has-text("Add to Prompt")',
-  'button:has-text("Add to prompt")',
-];
+const ADD_TO_PROMPT_SELECTORS = [selectorFor('addToPrompt', { tags: ['button'] })];
 
 const RESULT_ITEM_SELECTORS = [
   '[role="listitem"]',

@@ -3,6 +3,7 @@ import { getPage } from '../browser/connect.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
+import { selectorForUiName } from '../browser/selectors.js';
 
 export async function handleOpenToolsGallery() {
   const page = getPage();
@@ -49,7 +50,7 @@ export async function handleOpenTool(args) {
 
   // Try to find and click the tool within the project's tools section
   const toolLocator = page.locator(
-    `a:has-text("${toolName}"), button:has-text("${toolName}"), text="${toolName}"`
+    selectorForUiName(toolName, { tags: ['a', 'button'] })
   ).first();
   if (await toolLocator.isVisible().catch(() => false)) {
     await toolLocator.click();

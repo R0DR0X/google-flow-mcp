@@ -5,7 +5,22 @@ import fs from 'fs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const FLOW_HOME = path.resolve(__dirname, '..', '..');
+// Walk up from this file until we find config/flow.config.json. Resolving a
+// fixed number of levels breaks when the server runs from the bundled dist/,
+// which sits one level shallower than src/utils/.
+function findFlowHome(start) {
+  if (process.env.FLOW_HOME) return process.env.FLOW_HOME;
+  let dir = start;
+  for (let i = 0; i < 5; i += 1) {
+    if (fs.existsSync(path.join(dir, 'config', 'flow.config.json'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(start, '..', '..');
+}
+
+const FLOW_HOME = findFlowHome(__dirname);
 
 const configPath = path.join(FLOW_HOME, 'config', 'flow.config.json');
 let config;

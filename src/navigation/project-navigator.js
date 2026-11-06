@@ -4,6 +4,7 @@ import { get } from '../utils/config.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { selectorFor, labelTexts, ariaTerms, keyForUiName } from '../browser/selectors.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -108,9 +109,7 @@ export async function renameCurrentProject(page, newName) {
   // The "⋮" (more_vert) button opens a menu with a "Rename" option.
   try {
     const moreMenuSelectors = [
-      'button:has-text("more_vert")',
-      'button[aria-label*="more" i]',
-      'button[aria-label*="options" i]',
+      selectorFor('moreOptions', { tags: ['button'] }),
       '[class*="more-options"] button',
       'button:has([data-icon="more_vert"])',
     ];
@@ -129,9 +128,7 @@ export async function renameCurrentProject(page, newName) {
 
     if (menuOpened) {
       const renameOption = page.locator(
-        '[role="menuitem"]:has-text("Rename"), ' +
-        'button:has-text("Rename"), ' +
-        'li:has-text("Rename")'
+        selectorFor('rename', { tags: ['[role="menuitem"]', 'button', 'li'] })
       ).first();
 
       if (await renameOption.isVisible().catch(() => false)) {
@@ -222,11 +219,7 @@ export async function createNewProject(page, name) {
   logger.info('Creating new project...');
 
   // Click "New project"
-  const newBtnSelectors = [
-    'button:has-text("New project")',
-    'a:has-text("New project")',
-    '[aria-label*="New project"]',
-  ];
+  const newBtnSelectors = [selectorFor('newProject', { tags: ['button', 'a'] })];
 
   let clicked = false;
   for (const sel of newBtnSelectors) {
@@ -242,7 +235,11 @@ export async function createNewProject(page, name) {
 
   if (!clicked) {
     // Fallback: try to find any "add" or "new" button
-    const fallback = page.locator('[aria-label*="add"], button:has-text("add"), [class*="fab"]').first();
+    // "add" here is the Material Symbols ligature, not English prose — it is
+    // the same in every language, which is why it works as a last resort.
+    const fallback = page.locator(
+      `[aria-label*="add"], button:has-text("add"), [class*="fab"], ${selectorFor('create', { tags: ['button'] })}`
+    ).first();
     if (await fallback.isVisible().catch(() => false)) {
       await fallback.click();
     } else {
@@ -420,16 +417,26 @@ export async function ensureProjectInContext(page, context = {}) {
 export async function navigateToSidebar(page, section) {
   logger.info('Navigating to sidebar section', { section });
 
-  const selectors = [
-    `[class*="sidebar"] button:has-text("${section}")`,
-    `[class*="sidebar"] a:has-text("${section}")`,
-    `nav button:has-text("${section}")`,
-    `nav a:has-text("${section}")`,
-    `[class*="nav"] button:has-text("${section}")`,
-    `[class*="nav"] a:has-text("${section}")`,
-    `button:has-text("${section}")`,
-    `a:has-text("${section}")`,
-  ];
+  // Callers pass English names ("Characters", "Scenes"). Google serves the
+  // sidebar in the account's language, so resolve the name to its full
+  // vocabulary and try every variant; an unknown name falls back to the
+  // literal, which is the old behaviour.
+  const key = keyForUiName(section);
+  const names = key ? labelTexts(key) : [section];
+  const scopes = ['[class*="sidebar"] ', 'nav ', '[class*="nav"] ', ''];
+
+  const selectors = [];
+  for (const scope of scopes) {
+    for (const name of names) {
+      selectors.push(`${scope}button:has-text("${name}")`);
+      selectors.push(`${scope}a:has-text("${name}")`);
+    }
+  }
+  if (key) {
+    for (const term of ariaTerms(key)) {
+      selectors.push(`[aria-label*="${term}" i]`);
+    }
+  }
 
   for (const selector of selectors) {
     try {
@@ -575,12 +582,16 @@ export async function switchToImageMode(page) {
   }
 
   logger.info('Trying Video dropdown fallback...');
-  const videoButton = page.locator('button:has-text("Video")').first();
+  const videoButton = page.locator(selectorFor('video', { tags: ['button'] })).first();
   if (await videoButton.isVisible().catch(() => false)) {
     await videoButton.click();
     await page.waitForTimeout(1500);
 
-    const imgOption = page.locator('[role="menuitem"]:has-text("Image"), [id*="trigger-IMAGE"]').first();
+    // [id*="trigger-IMAGE"] is the language-independent anchor and is tried
+    // alongside the localised menu text.
+    const imgOption = page.locator(
+      `${selectorFor('image', { tags: ['[role="menuitem"]'] })}, [id*="trigger-IMAGE"]`
+    ).first();
     if (await imgOption.isVisible().catch(() => false)) {
       await imgOption.click();
       await page.waitForTimeout(1500);

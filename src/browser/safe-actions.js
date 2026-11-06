@@ -1,6 +1,7 @@
 import { get } from '../utils/config.js';
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
+import { ariaTerms, labelRegex, keyForUiName, ratioTabSelector } from './selectors.js';
 import { getPage } from './connect.js';
 
 const ACTION_DELAY = get('actionDelayMs', 800);
@@ -253,14 +254,14 @@ export async function configureGenerationUI(options = {}) {
       const alreadySelected = await modeTab.getAttribute('aria-selected').catch(() => 'false');
       if (alreadySelected !== 'true') {
         logger.info(`Switching to ${mode} mode via tab ID trigger-${triggerSuffix}`);
-        await modeTab.click();
+        await modeTab.click({ force: true });
         await page.waitForTimeout(1200);
 
         // Verify the switch happened
         const nowSelected = await modeTab.getAttribute('aria-selected').catch(() => 'false');
         if (nowSelected !== 'true') {
           logger.warn(`Mode switch to ${mode} may not have worked, retrying`);
-          await modeTab.click();
+          await modeTab.click({ force: true });
           await page.waitForTimeout(1200);
         }
       } else {
@@ -268,8 +269,14 @@ export async function configureGenerationUI(options = {}) {
       }
     } else {
       // Fallback: text-based tab search
+      // `mode` arrives as English ("Image"/"Video"); the tab itself is
+      // localised, so match every variant rather than the literal.
+      const modeKey = keyForUiName(mode);
+      const modeMatcher = modeKey
+        ? labelRegex(modeKey, { exact: true })
+        : new RegExp(`^${mode}$`, 'i');
       const modeTabByText = page.locator('[role="tab"]')
-        .filter({ hasText: new RegExp(`^${mode}$`, 'i') }).first();
+        .filter({ hasText: modeMatcher }).first();
       if (await modeTabByText.isVisible().catch(() => false)) {
         logger.info(`Switching to ${mode} mode via text tab fallback`);
         await modeTabByText.click();
@@ -288,18 +295,14 @@ export async function configureGenerationUI(options = {}) {
   let panelOpened = false;
 
   // Try a dedicated settings button first (gear icon, settings, options)
-  const settingsBtnSelectors = [
-    'button[aria-label*="settings" i]',
-    'button[aria-label*="options" i]',
-    'button[aria-label*="generation settings" i]',
-    'button[aria-label*="image settings" i]',
-    'button[aria-label*="video settings" i]',
-  ];
+  const settingsBtnSelectors = ariaTerms('settings').map(
+    (term) => `button[aria-label*="${term}" i]`
+  );
 
   for (const sel of settingsBtnSelectors) {
     const btn = page.locator(sel).first();
     if (await btn.isVisible().catch(() => false)) {
-      await btn.click();
+      await btn.click({ force: true });
       await page.waitForTimeout(800);
       panelOpened = true;
       logger.info('Opened settings panel via settings button', { sel });
@@ -326,7 +329,7 @@ export async function configureGenerationUI(options = {}) {
     for (const sel of modelChipSelectors) {
       const btn = page.locator(sel).first();
       if (await btn.isVisible().catch(() => false)) {
-        await btn.click();
+        await btn.click({ force: true });
         await page.waitForTimeout(800);
         panelOpened = true;
         logger.info('Opened settings panel via model chip', { sel });
@@ -343,13 +346,22 @@ export async function configureGenerationUI(options = {}) {
   if (panelOpened) {
     // ─── STEP 3: Select Ratio ───────────────────────────────────────────────
     if (ratio) {
-      // Ratio tabs are role=tab buttons with text like "1:1", "16:9", etc.
-      const ratioTab = page.locator('[role="tab"]').filter({ hasText: new RegExp(`^${ratio.replace(':', ':')}$`) }).first();
+      // The tab's textContent is "crop_16_916:9" — the icon ligature glued to
+      // the label — so the old /^16:9$/ filter never matched and the ratio was
+      // silently left untouched. The Radix trigger id carries no language and
+      // no icon, so it is the correct anchor.
+      const ratioSelector = ratioTabSelector(ratio);
+      const ratioTab = ratioSelector
+        ? page.locator(ratioSelector).first()
+        : page.locator('[role="tab"]').filter({ hasText: ratio }).first();
+      if (!ratioSelector) {
+        logger.warn(`No known tab trigger for ratio ${ratio}; falling back to text matching`);
+      }
       if (await ratioTab.isVisible().catch(() => false)) {
         const ratioSelected = await ratioTab.getAttribute('aria-selected').catch(() => 'false');
         if (ratioSelected !== 'true') {
           logger.info(`Setting ratio to ${ratio}`);
-          await ratioTab.click();
+          await ratioTab.click({ force: true });
           await page.waitForTimeout(500);
         } else {
           logger.info(`Ratio ${ratio} already selected`);
