@@ -99,15 +99,17 @@ const TOOL_DEFINITIONS = [
   COMPILE_VIDEO_PROMPT_TOOL,
   {
     name: 'flow_generate_video',
-    description: 'Set up a video generation in Google Flow. Fills prompt, selects Omni Flash or Veo model, configures settings. NOTE: Does NOT click final Generate (paid feature — stops at ready-to-generate).',
+    description: 'Generate a video in Google Flow. Build the prompt first with flow_compile_video_prompt and pass its prompt, model, ratio and duration unchanged. By default (auto_confirm=false) it only stages the generation: fills the prompt, selects model/ratio/duration, attaches reference images and returns "ready_for_confirmation" with Flow\'s credits_estimate, spending nothing. auto_confirm=true clicks Generate, which CONSUMES VIDEO CREDITS, waits for the video and saves the mp4 to disk; use it only after the owner approved the cost.',
     inputSchema: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'The text prompt for video generation.' },
-        model: { type: 'string', description: 'Model: Omni Flash, Veo 2, Nano Banana 2.', default: 'Omni Flash' },
-        ratio: { type: 'string', description: 'Aspect ratio: 16:9, 9:16, 1:1.', default: '16:9' },
-        duration: { type: 'number', description: 'Target duration in seconds.', default: 5 },
-        reference_images: { type: 'array', items: { type: 'string' }, description: 'Paths to local reference images to upload (optional).' },
+        prompt: { type: 'string', description: 'The video prompt, normally the `prompt` returned by flow_compile_video_prompt.' },
+        model: { type: 'string', description: 'Omni Flash (newest listed version), Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 - Lite, Veo 3.1 - Fast or Veo 3.1 - Quality. Aliases: auto, flash, lite, fast, quality.', default: 'Omni Flash' },
+        ratio: { type: 'string', enum: ['9:16', '16:9'], description: 'Aspect ratio.', default: '16:9' },
+        duration: { anyOf: [{ type: 'number' }, { type: 'string' }], description: 'Clip length: 8, "8" or "8s". Omni Flash offers 4/6/8/10 s, Veo 3.1 models 8 s only. Unsupported values are rejected.', default: 8 },
+        quantity: { type: 'integer', minimum: 1, maximum: 4, description: 'Number of videos to generate (each one costs credits).', default: 1 },
+        auto_confirm: { type: 'boolean', description: 'false (default): stage only, spend nothing. true: click Generate (consumes video credits), wait and download the mp4.', default: false },
+        reference_images: { type: 'array', items: { type: 'string' }, description: 'Local image paths attached as Ingredients, e.g. the keyframe saved by flow_generate_image. Omni Flash takes up to 7, Veo 3.1 Lite/Fast up to 3, Veo 3.1 Quality none.' },
         ingredients: { type: 'array', items: { type: 'string' }, description: 'Names of existing project images/characters to reference via "@name" (e.g., ["Bob the Astronaut", "Image 3"]). Use flow_list_mention_options to discover available names.' },
         use_character: { type: 'string', description: 'Name of a single project character to reference via "@name" (added in addition to ingredients).' },
         use_scene: { type: 'string', description: 'Name of a single project scene to reference via "@name" (added in addition to ingredients).' },

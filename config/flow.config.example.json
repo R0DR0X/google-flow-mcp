@@ -8,7 +8,7 @@
   "chromeUserDataDir_linux_example": "/home/<username>/.config/google-chrome",
   "chromeExecutable_notes": "Only required if Chrome is installed in a custom location. macOS: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', Linux: '/opt/google/chrome/chrome'",
   "cdpPort": 9222,
-  "jobTimeoutMs": 300000,
+  "jobTimeoutMs": 600000,
   "actionDelayMs": 800,
   "generationPollIntervalMs": 5000,
   "maxPollAttempts": 120,
