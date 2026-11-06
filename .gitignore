@@ -20,3 +20,6 @@ downloads/
 
 # Cross-process Flow tab lock (runtime)
 locks/
+
+# flow_discover_ui runtime dump (the tracked selectors.map.json is never written)
+config/selectors.discovered.json

@@ -1,17 +1,27 @@
+import fs from 'fs';
 import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
 import { takeScreenshot } from '../utils/screenshots.js';
-import { detectPageElements } from '../browser/safe-actions.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
-import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
-import { selectorFor } from '../browser/selectors.js';
-import fs from 'fs';
+import { ensureProjectInContext } from '../navigation/project-navigator.js';
+import { planGridArchitect, chooseGridArchitect, checkToolCost } from '../flow-tools/tool-rules.js';
+import { openToolsPage, readAllTools, openToolCard } from '../flow-tools/tools-ui.js';
+import { stageGridArchitect, readCostTexts, runGridArchitect } from '../flow-tools/grid-architect-ui.js';
 
-export async function handleUseGridArchitect(args) {
+/**
+ * Run Grid Architect: open the account's copy of the tool (or the template),
+ * fill its own fields inside the tool frame, and stop there unless
+ * auto_confirm is true and Flow shows the run is free (image engine, no
+ * credit cost). Never touches the project's main prompt or its Generate.
+ */
+export async function handleUseGridArchitect(args = {}) {
+  const plan = planGridArchitect(args, (p) => fs.existsSync(p));
   const job = jobQueue.createJob('grid_architect', {
-    ...args,
+    theme_prompt: plan.theme,
+    shots: plan.shots.length,
+    auto_confirm: plan.autoConfirm,
     project_name: args.project_name,
     campaign: args.campaign,
   });
@@ -19,136 +29,66 @@ export async function handleUseGridArchitect(args) {
   try {
     jobQueue.startJob(job.id);
     const page = getPage();
+    await ensureProjectInContext(page, { name: args.project_name, campaign: args.campaign });
 
-    await ensureProjectInContext(page, {
-      name: args.project_name,
-      campaign: args.campaign,
-    });
+    const { id: projectId } = await openToolsPage(page);
+    const choice = chooseGridArchitect(await readAllTools(page));
+    const tool = await openToolCard(page, projectId, choice);
+    const where = { projectId, toolId: tool.toolId };
 
-    // Navigate to Tools sidebar section
-    await navigateToSidebar(page, 'Tools');
-    await page.waitForTimeout(2000);
-    await takeScreenshot(page, 'tools-section');
-
-    // Find and click Grid Architect within tools
-    const gaLocator = page.locator(
-      selectorFor('gridArchitect', { tags: ['a', 'button'] })
-    ).first();
-    if (await gaLocator.isVisible().catch(() => false)) {
-      await gaLocator.click();
-      await page.waitForTimeout(3000);
-    }
-
-    await takeScreenshot(page, 'grid-architect-loaded');
-
-    // Detect all UI elements
-    const elements = await detectPageElements(page);
-
-    // Set engine if specified
-    if (args.engine) {
-      try {
-        const engineLocator = page.locator(`button:has-text("${args.engine}")`).first();
-        if (await engineLocator.isVisible().catch(() => false)) {
-          await engineLocator.click();
-          await page.waitForTimeout(500);
-        }
-      } catch { /* ok */ }
-    }
-
-    // Set ratio if specified
-    if (args.ratio) {
-      try {
-        const ratioLocator = page.locator(`button:has-text("${args.ratio}")`).first();
-        if (await ratioLocator.isVisible().catch(() => false)) {
-          await ratioLocator.click();
-          await page.waitForTimeout(500);
-        }
-      } catch { /* ok */ }
-    }
-
-    // Set visual logic
-    if (args.visual_logic) {
-      try {
-        const vlLocator = page.locator(`button:has-text("${args.visual_logic}")`).first();
-        if (await vlLocator.isVisible().catch(() => false)) {
-          await vlLocator.click();
-          await page.waitForTimeout(500);
-        }
-      } catch { /* ok */ }
-    }
-
-    // Fill theme prompt
-    if (args.theme_prompt) {
-      const themeLocator = page.locator('textarea, [contenteditable="true"]').first();
-      if (await themeLocator.isVisible().catch(() => false)) {
-        await themeLocator.click();
-        await themeLocator.fill('');
-        await page.waitForTimeout(200);
-        await themeLocator.type(args.theme_prompt, { delay: 15 });
-        await page.waitForTimeout(500);
-      }
-    }
-
-    // Fill shot prompts if provided
-    if (args.shot_prompts && Array.isArray(args.shot_prompts)) {
-      for (let i = 0; i < args.shot_prompts.length; i++) {
-        const shotLabel = `Shot ${i + 1}`;
-        const shotLocator = page.locator(`text="${shotLabel}"`).first();
-        const shotInput = await shotLocator.isVisible().catch(() => false) ? shotLocator : null;
-        if (shotInput) {
-          await shotInput.click();
-          await page.waitForTimeout(200);
-          const nearestTextarea = page.locator('textarea').first();
-          if (await nearestTextarea.isVisible().catch(() => false)) {
-            await nearestTextarea.fill('');
-            await page.waitForTimeout(200);
-            await nearestTextarea.type(args.shot_prompts[i], { delay: 15 });
-            await page.waitForTimeout(500);
-          }
-        }
-      }
-    }
-
-    // Upload references
-    if (args.references && Array.isArray(args.references)) {
-      for (const ref of args.references) {
-        try {
-          const fileLocator = page.locator('input[type="file"]').first();
-          if (fs.existsSync(ref)) {
-            await fileLocator.setInputFiles(ref).catch(() => {});
-            await page.waitForTimeout(2000);
-          }
-        } catch { /* ok */ }
-      }
-    }
-
-    await takeScreenshot(page, 'grid-architect-ready');
-
-    saveMetadata(job.id, {
+    const staged = await stageGridArchitect(page, tool.frame, where, plan);
+    const cost = checkToolCost({ engine: staged.engine, texts: await readCostTexts(page, tool.frame) });
+    const summary = {
       type: 'grid_architect',
-      engine: args.engine,
-      ratio: args.ratio,
-      themePrompt: args.theme_prompt,
-      shotCount: args.shot_prompts?.length || 0,
-      projectName: args.project_name,
-      campaign: args.campaign,
-      status: 'ready_for_confirmation',
-    });
+      tool: tool.title,
+      tool_id: tool.toolId,
+      tool_url: tool.url,
+      created_tool: choice.createsTool,
+      mode: plan.mode,
+      theme_prompt: plan.theme,
+      shot_prompts: plan.shots,
+      engine: staged.engine,
+      ratio: staged.ratio,
+      visual_logic: staged.visualLogic,
+      references_added: staged.references.added,
+      references_reused: staged.references.reused,
+      credits_estimate: cost.credits,
+      run_is_free: cost.free,
+    };
 
-    jobQueue.completeJob(job.id, {
-      status: 'ready_for_confirmation',
-      type: 'grid_architect',
-      engine: args.engine || 'Nano Banana 2',
-      ratio: args.ratio || '16:9',
-      elements_detected: {
-        buttons: elements.buttons.map(b => b.text),
-        inputs: elements.inputs,
-      },
-      message: 'Grid Architect setup complete. Manual confirmation needed to generate (uses credits).',
-      screenshot: await takeScreenshot(page, 'grid-architect-ready'),
-    });
+    let result;
+    if (!plan.autoConfirm) {
+      result = {
+        status: 'ready_for_confirmation',
+        ...summary,
+        credits_consumed: false,
+        message: cost.free
+          ? 'Grid Architect is filled in; nothing was generated. Call again with auto_confirm=true to run it.'
+          : `Grid Architect is filled in; nothing was generated. Running it would not be free: ${cost.reason}`,
+      };
+    } else if (!cost.free) {
+      const screenshot = await takeScreenshot(page, 'grid-architect-not-free');
+      throw new FlowError(ErrorCodes.MANUAL_VERIFICATION_REQUIRED,
+        `Refusing to run Grid Architect: ${cost.reason} It is left filled in for the owner to review.`,
+        { ...summary, screenshot });
+    } else {
+      const run = await runGridArchitect(page, tool.frame, where);
+      result = {
+        status: run.finished ? 'success' : 'submitted',
+        ...summary,
+        new_images: run.newImages,
+        credits_consumed: false,
+        message: run.finished
+          ? `Grid Architect made ${run.newImages} image(s); they are in the tool at ${tool.url}.`
+          : `Grid Architect was started but no new image showed up yet; check the tool at ${tool.url}.`,
+      };
+    }
+    result.screenshot = await takeScreenshot(page, 'grid-architect-ready');
+    logger.info('Grid Architect done', { status: result.status, mode: plan.mode });
 
-    return jobQueue.getJob(job.id).result;
+    saveMetadata(job.id, { ...summary, status: result.status, projectName: args.project_name, campaign: args.campaign });
+    jobQueue.completeJob(job.id, result);
+    return result;
   } catch (err) {
     await takeScreenshot(getPage(), 'grid-architect-error');
     jobQueue.failJob(job.id, err);

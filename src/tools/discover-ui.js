@@ -6,127 +6,136 @@ import { detectPageElements } from '../browser/safe-actions.js';
 import fs from 'fs';
 import path from 'path';
 import { getFlowHome } from '../utils/config.js';
-import { ensureProjectInContext, extractProjectId, buildProjectUrl, navigateToSidebar } from '../navigation/project-navigator.js';
+import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
+import { projectRootOf, isNotFoundUrl, chooseGridArchitect } from '../flow-tools/tool-rules.js';
+import { openToolsPage, readAllTools, openToolCard, readAppletElements } from '../flow-tools/tools-ui.js';
 
-const SELECTORS_PATH = path.join(getFlowHome(), 'config', 'selectors.map.json');
+/**
+ * Discoveries are a runtime dump, so they go to a gitignored file. The
+ * tracked config/selectors.map.json is never written: rewriting it on every
+ * run left a large diff in the repository each time.
+ */
+export const DISCOVERED_SELECTORS_PATH = path.join(getFlowHome(), 'config', 'selectors.discovered.json');
 
-function loadSelectors() {
-  try {
-    return JSON.parse(fs.readFileSync(SELECTORS_PATH, 'utf-8'));
-  } catch {
-    return {
-      _description: 'UI selectors map for Google Flow',
-      _lastUpdated: null,
-      main: { url: null, selectors: {} },
-      imageGeneration: { selectors: {} },
-      videoGeneration: { selectors: {} },
-      characters: { url: null, selectors: {} },
-      scenes: { url: null, selectors: {} },
-      toolsGallery: { url: null, selectors: {} },
-      gridArchitect: { url: null, selectors: {} },
-    };
-  }
-}
+const FLOW_ORIGIN = 'https://flow.google.com';
 
-function saveSelectors(map) {
-  map._lastUpdated = new Date().toISOString();
-  fs.writeFileSync(SELECTORS_PATH, JSON.stringify(map, null, 2));
-  logger.info('Selectors map saved');
-}
-
-// "characters" is NOT a standalone page — Flow shows
-// "There doesn't seem to be anything here" for
-// https://labs.google/fx/tools/flow/characters (no project ID).
-// It only exists scoped to a project:
-// https://labs.google/fx/tools/flow/project/{projectId}/characters
-// Resolved at runtime in handleDiscoverUi via ensureProjectInContext.
-const PROJECT_SUBROUTE_PAGES = ['characters'];
-
-// "scenes" (and "images"/"all-media") are NOT separate routes — they are
-// sidebar tabs within the project's main page (same URL, no suffix).
-// Resolved by navigating to the project then clicking the matching tab.
-const PROJECT_TAB_PAGES = {
-  scenes: 'Scenes',
-  images: 'Images',
-  'all-media': 'All Media',
-};
-
-const PAGES = {
-  main: 'https://labs.google/fx/tools/flow',
-  toolsGallery: 'https://labs.google/fx/tools/flow/tools?tab=GALLERY',
-  gridArchitect: 'https://labs.google/fx/tools/flow/tools/grid-architect',
-  imageGeneration: 'https://labs.google/fx/tools/flow',
-  videoGeneration: 'https://labs.google/fx/tools/flow',
-};
-
-const PAGE_SELECTOR_KEYS = {
+// Page name accepted from the caller → internal key. The order is the one the
+// error message lists.
+const PAGE_ALIASES = {
   main: 'main',
+  'image-generation': 'image',
+  'video-generation': 'video',
   characters: 'characters',
   scenes: 'scenes',
+  images: 'images',
+  'all-media': 'all-media',
   'tools-gallery': 'toolsGallery',
+  'grid-architect': 'gridArchitect',
+  // Older spellings.
+  image: 'image',
+  video: 'video',
   'tools gallery': 'toolsGallery',
   grid: 'gridArchitect',
-  'grid-architect': 'gridArchitect',
-  image: 'imageGeneration',
-  video: 'videoGeneration',
+};
+const PAGE_NAMES = Object.keys(PAGE_ALIASES).slice(0, 9);
+
+/**
+ * Where each page is on today's Flow (2026-11-06). Characters, scenes, images
+ * and all-media are filters of the project grid's sidebar, not routes; tools
+ * live at /project/<id>/tools; Grid Architect is a tool opened from there.
+ */
+const TARGETS = {
+  main: () => ({ needsProject: false }),
+  image: () => ({ needsProject: true }),
+  video: () => ({ needsProject: true }),
+  characters: () => ({ needsProject: true, sidebar: 'Characters' }),
+  scenes: () => ({ needsProject: true, sidebar: 'Scenes' }),
+  images: () => ({ needsProject: true, sidebar: 'Images' }),
+  'all-media': () => ({ needsProject: true, sidebar: 'All Media' }),
+  toolsGallery: () => ({ needsProject: true, suffix: '/tools' }),
+  gridArchitect: () => ({ needsProject: true, suffix: '/tools', tool: 'grid-architect' }),
 };
 
-function getPageKey(pageName) {
-  const lower = (pageName || '').toLowerCase().trim();
-  return PAGE_SELECTOR_KEYS[lower] || lower;
+export const DISCOVER_PAGES = Object.keys(TARGETS);
+
+export function pageKeyOf(pageName) {
+  const lower = String(pageName ?? 'main').toLowerCase().trim();
+  return PAGE_ALIASES[lower] || lower;
 }
 
-export async function handleDiscoverUi(args) {
-  let page = getPage();
+/**
+ * @param {string} pageKey - from pageKeyOf
+ * @param {{origin: string, projectRoot: string|null}} where
+ * @returns {{url: string, needsProject: boolean, sidebar?: string, tool?: string}}
+ */
+export function resolveDiscoverTarget(pageKey, { origin, projectRoot }) {
+  const make = TARGETS[pageKey];
+  if (!make) {
+    throw new FlowError(ErrorCodes.INVALID_PARAMS,
+      `Unknown page "${pageKey}". Pages: ${PAGE_NAMES.join(', ')}.`);
+  }
+  const { suffix, ...target } = make();
+  if (!target.needsProject) return { ...target, url: `${origin}/` };
+  return { ...target, url: `${projectRoot}${suffix || ''}` };
+}
+
+/** Merge one page's discovery into the runtime file. */
+export function saveDiscovered(pageKey, entry, file = DISCOVERED_SELECTORS_PATH) {
+  let map = { _description: 'Runtime dump of flow_discover_ui. Gitignored; never curated.', pages: {} };
+  try {
+    map = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    if (!map.pages || typeof map.pages !== 'object') map.pages = {};
+  } catch { /* first run, or an unreadable file: start over */ }
+  map.pages[pageKey] = entry;
+  map._lastUpdated = new Date().toISOString();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(map, null, 2));
+  logger.info('Discovered selectors saved', { file, page: pageKey });
+}
+
+export async function handleDiscoverUi(args = {}) {
+  const page = getPage();
   const pageName = args.page || 'main';
-  const pageKey = getPageKey(pageName);
-
-  let url = args.url;
-  let tabToClick = null;
-
-  if (!url) {
-    if (PROJECT_SUBROUTE_PAGES.includes(pageKey)) {
-      const project = await ensureProjectInContext(page, {
-        name: args.project_name,
-        campaign: args.campaign,
-      });
-      const projectId = extractProjectId(project.url);
-      url = projectId
-        ? `${buildProjectUrl('https://labs.google/fx/tools/flow', projectId)}/${pageKey}`
-        : project.url;
-    } else if (PROJECT_TAB_PAGES[pageKey]) {
-      const project = await ensureProjectInContext(page, {
-        name: args.project_name,
-        campaign: args.campaign,
-      });
-      url = project.url;
-      tabToClick = PROJECT_TAB_PAGES[pageKey];
-    } else {
-      url = PAGES[pageKey] || PAGES.main;
-    }
+  const pageKey = pageKeyOf(pageName);
+  if (!TARGETS[pageKey] && !args.url) {
+    throw new FlowError(ErrorCodes.INVALID_PARAMS, `Unknown page "${pageName}". Pages: ${PAGE_NAMES.join(', ')}.`);
   }
 
-  logger.info('Discovering UI', { page: pageName, pageKey, url: url?.substring(0, 80), tabToClick });
+  let target = { url: args.url, needsProject: false };
+  if (!args.url) {
+    let projectRoot = null;
+    if (TARGETS[pageKey]().needsProject) {
+      await ensureProjectInContext(page, { name: args.project_name, campaign: args.campaign });
+      projectRoot = projectRootOf(page.url()).root;
+    }
+    const origin = /^https:\/\/flow\.google\.com\//.test(page.url()) ? new URL(page.url()).origin : FLOW_ORIGIN;
+    target = resolveDiscoverTarget(pageKey, { origin, projectRoot });
+  }
+
+  logger.info('Discovering UI', { page: pageName, pageKey, url: target.url?.substring(0, 100) });
 
   try {
-    // Navigate to the page
-    await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
-    await page.waitForTimeout(3000);
-
-    // For sidebar-tab pages (Scenes/Images/All Media), click the tab —
-    // these don't have their own URL, just a client-side state change.
-    if (tabToClick) {
-      await navigateToSidebar(page, tabToClick);
-      await page.waitForTimeout(1500);
+    let applet = null;
+    if (target.tool === 'grid-architect') {
+      const { id } = await openToolsPage(page);
+      const tool = await openToolCard(page, id, chooseGridArchitect(await readAllTools(page)));
+      applet = await readAppletElements(tool.frame);
+    } else {
+      await page.goto(target.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(3000);
+      if (target.sidebar && !(await navigateToSidebar(page, target.sidebar))) {
+        throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `The project sidebar has no "${target.sidebar}" entry.`);
+      }
+      if (target.sidebar) await page.waitForTimeout(1500);
     }
 
     const currentUrl = page.url();
+    if (isNotFoundUrl(currentUrl)) {
+      throw new FlowError(ErrorCodes.FLOW_PAGE_NOT_FOUND, `Flow answered 404 for ${target.url}.`);
+    }
     const title = await page.title();
-
-    // Take full page screenshot
     const screenshotPath = await takeScreenshot(page, `discover-${pageName}`);
 
-    // Extract visible text content
     const visibleText = await page.evaluate(() => {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
       const texts = [];
@@ -139,23 +148,16 @@ export async function handleDiscoverUi(args) {
       return [...new Set(texts)].slice(0, 200);
     });
 
-    // Detect all interactive elements
     const elements = await detectPageElements();
-
-    // Extract specifically model-related text
     const modelNames = visibleText.filter(t =>
       t.includes('Nano') || t.includes('Imagen') || t.includes('Veo') || t.includes('Omni') ||
       t.includes('Model')
     );
-
-    // Extract ratio-related text
     const ratioTexts = visibleText.filter(t =>
       t.includes(':') && (t.includes('9') || t.includes('4') || t.includes('3') || t.includes('1'))
     );
 
-    // Update selectors map
-    const selectorsMap = loadSelectors();
-    selectorsMap[pageKey] = {
+    saveDiscovered(pageKey, {
       url: currentUrl,
       title,
       discoveredAt: new Date().toISOString(),
@@ -165,10 +167,10 @@ export async function handleDiscoverUi(args) {
         links: elements.links,
         headings: elements.headings,
         modelTexts: modelNames,
-        ratioTexts: ratioTexts,
+        ratioTexts,
+        ...(applet ? { applet } : {}),
       },
-    };
-    saveSelectors(selectorsMap);
+    });
 
     return {
       status: 'discovered',
@@ -177,18 +179,21 @@ export async function handleDiscoverUi(args) {
       url: currentUrl,
       title,
       screenshot: screenshotPath,
+      saved_to: DISCOVERED_SELECTORS_PATH,
       elements: {
         buttons: elements.buttons.map(b => b.text).filter(Boolean),
         inputs: elements.inputs.map(i => i.placeholder || i.ariaLabel || i.name).filter(Boolean),
         headings: elements.headings.map(h => `${h.level}: ${h.text}`),
         visible_models: modelNames,
         visible_ratios: ratioTexts,
+        ...(applet ? { tool_inputs: applet.inputs, tool_buttons: applet.buttons } : {}),
       },
       totalButtonsFound: elements.buttons.length,
       totalInputsFound: elements.inputs.length,
     };
   } catch (err) {
     await takeScreenshot(page, `discover-error-${pageName}`);
+    if (err instanceof FlowError) throw err;
     throw new FlowError(
       ErrorCodes.UNKNOWN_UI_CHANGE,
       `UI discovery failed for ${pageName}: ${err.message}`

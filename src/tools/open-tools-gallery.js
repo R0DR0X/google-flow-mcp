@@ -1,76 +1,28 @@
-import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { takeScreenshot } from '../utils/screenshots.js';
-import { detectPageElements } from '../browser/safe-actions.js';
-import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
-import { selectorForUiName } from '../browser/selectors.js';
+import { ensureProjectInContext } from '../navigation/project-navigator.js';
+import { openToolsPage, readAllTools } from '../flow-tools/tools-ui.js';
 
-export async function handleOpenToolsGallery() {
+/**
+ * Open the current project's tools page (/project/<id>/tools) and list the
+ * tools on each of its tabs. Fails on a 404 or when the page does not open.
+ */
+export async function handleOpenToolsGallery(args = {}) {
   const page = getPage();
-  await navigateToSidebar(page, 'Tools');
-  await page.waitForTimeout(2000);
+  await ensureProjectInContext(page, { name: args.project_name, campaign: args.campaign });
 
-  const elements = await detectPageElements(page);
-  const screenshot = await takeScreenshot(page, 'tools-section');
-
+  await openToolsPage(page);
+  const tabs = await readAllTools(page);
   return {
     status: 'opened',
     url: page.url(),
-    title: await page.title(),
-    elements,
-    screenshot,
-  };
-}
-
-export async function handleListTools() {
-  const page = getPage();
-  await navigateToSidebar(page, 'Tools');
-  await page.waitForTimeout(2000);
-
-  const elements = await detectPageElements(page);
-
-  return {
-    tools_found: elements,
-    screenshot: await takeScreenshot(page, 'tools-section'),
-  };
-}
-
-export async function handleOpenTool(args) {
-  const page = getPage();
-  const toolName = args.name || args.tool_name;
-
-  if (!toolName) {
-    throw new Error('Tool name is required');
-  }
-
-  logger.info('Opening tool', { toolName, projectName: args.project_name });
-
-  await navigateToSidebar(page, 'Tools');
-  await page.waitForTimeout(2000);
-
-  // Try to find and click the tool within the project's tools section
-  const toolLocator = page.locator(
-    selectorForUiName(toolName, { tags: ['a', 'button'] })
-  ).first();
-  if (await toolLocator.isVisible().catch(() => false)) {
-    await toolLocator.click();
-    await page.waitForTimeout(3000);
-  } else {
-    logger.warn('Tool not found in sidebar, trying direct URL');
-    const toolSlug = toolName.toLowerCase().replace(/\s+/g, '-');
-    await page.goto(`https://labs.google/fx/tools/flow/tools/${toolSlug}`, {
-      waitUntil: 'networkidle',
-      timeout: 30000,
-    });
-    await page.waitForTimeout(2000);
-  }
-
-  const elements = await detectPageElements(page);
-  return {
-    status: 'opened',
-    tool: toolName,
-    url: page.url(),
-    elements,
-    screenshot: await takeScreenshot(page, `tool-${toolName.replace(/\s/g, '-')}`),
+    tools: {
+      mine: tabs.mine,
+      templates: tabs.templates,
+      community: tabs.community,
+    },
+    tool_count: tabs.mine.length + tabs.templates.length + tabs.community.length,
+    message: 'Open one with flow_use_tool by its exact name. Opening a template makes Flow add a "Remix of …" copy to your tools.',
+    screenshot: await takeScreenshot(page, 'tools-page'),
   };
 }
