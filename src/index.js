@@ -79,15 +79,16 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_generate_image',
-    description: '⚠️ THESE IMAGES CONSUME CREDITS. By default (auto_confirm=false): fills the prompt, selects model/ratio, takes a screenshot and returns "ready_for_confirmation". Does NOT click Generate. When auto_confirm=true: first verifies the UI is in IMAGE mode (not Video), that the model is an image model, takes a verification screenshot, THEN clicks Generate and waits for the images. NANO/BANANA image models only.',
+    description: 'Generate images in Google Flow. Images do NOT draw down the monthly credit pool — only video does. By default (auto_confirm=false): fills the prompt, selects model/ratio, takes a screenshot and returns "ready_for_confirmation". Does NOT click Generate. When auto_confirm=true: first verifies the UI is in IMAGE mode (not Video), that the model is an image model, takes a verification screenshot, THEN clicks Generate, waits for the images, and saves them to disk in the same call — no separate flow_download_latest needed. NANO/BANANA image models only.',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: 'The text prompt for image generation.' },
-        model: { type: 'string', description: 'Model to use: Nano Banana Pro, Nano Banana 2, or Imagen 4.', default: 'Nano Banana 2' },
-        auto_confirm: { type: 'boolean', description: '⚠️ CREDITS. If false (default): only prepares, consumes nothing. If true: verifies that Image mode is active, THEN clicks Generate (consumes credits).', default: false },
-        ratio: { type: 'string', description: 'Aspect ratio: 1:1, 16:9, 9:16, 4:3, 3:4.', default: '1:1' },
-        reference_images: { type: 'array', items: { type: 'string' }, description: 'Paths to local reference images to upload (optional).' },
+        model: { type: 'string', description: 'Nano Banana Pro (best fidelity, use it for video keyframes), Nano Banana 2 (resolves to the newest 2.x version Flow lists) or Nano Banana 2 Lite.', default: 'Nano Banana 2' },
+        auto_confirm: { type: 'boolean', description: 'If false (default): only prepares, generates nothing. If true: verifies that Image mode is active, THEN clicks Generate. Image generation does not consume credits.', default: false },
+        download: { type: 'boolean', description: 'Save the generated images to disk as part of this call (default true). Set false to only get the URLs back.', default: true },
+        ratio: { type: 'string', description: 'Aspect ratio: 1:1, 16:9, 9:16, 4:3, 3:4. For a video keyframe use the ratio flow_compile_video_prompt returned.', default: '16:9' },
+        reference_images: { type: 'array', items: { type: 'string' }, description: 'Not supported for images yet and ignored; video references go through flow_generate_video.' },
         ingredients: { type: 'array', items: { type: 'string' }, description: 'Names of existing project images/characters to reference via "@name" (e.g., ["Bob the Astronaut", "Image 3"]). Use flow_list_mention_options to discover available names.' },
         brand: { type: 'string', description: 'Brand context for automatic model selection: premium, standard.' },
         project_name: { type: 'string', description: 'Name for the project (will reuse existing project with same campaign, or create new).' },
