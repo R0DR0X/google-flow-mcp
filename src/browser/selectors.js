@@ -16,8 +16,9 @@ import { logger } from '../utils/logger.js';
  *   2. aria-label substrings.
  *   3. Visible text, per language — the fallback, not the anchor.
  *
- * config/selectors.map.json is deliberately NOT the source: flow_discover_ui
- * rewrites that file on every run, so anything curated there gets erased.
+ * config/selectors.map.json is deliberately NOT the source: it is an old
+ * discovery dump. flow_discover_ui now writes to the gitignored
+ * config/selectors.discovered.json instead.
  */
 
 // Two candidates on purpose. getFlowHome() is the configured install root, but

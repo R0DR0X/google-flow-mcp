@@ -151,6 +151,7 @@ export async function handleGenerateVideo(args) {
       settings_chip: chip.text,
       credits_estimate: creditEstimate,
       reference_images_attached: references.attached,
+      reference_images_reused: references.reused || [],
       ingredient_chips: ingredientChips,
       dialogs_accepted: references.dialogs,
       ingredients_inserted: mentionResults.inserted,

@@ -1,7 +1,7 @@
 {
   "_description": "Curated vocabulary for every Google Flow control this server clicks. Google serves Flow in the account's language (this account: es-419), so matching an English string is a bug waiting to happen.",
   "_groundTruth": "Icons and Spanish labels marked _confirmed were read directly from the live DOM over CDP on 2026-08-13. They are not guesses. Several earlier guesses were WRONG: Characters is accessibility_new (not person), Tools is apps_spark_2 (not build), the generate button reads 'Crear' (not 'Generar'), and new project is 'Proyecto nuevo' (not 'Nuevo proyecto').",
-  "_notSelectorsMap": "config/selectors.map.json is an automatic dump written by flow_discover_ui and overwritten on every run. Never put curated selectors there.",
+  "_notSelectorsMap": "config/selectors.map.json is an old automatic discovery dump; flow_discover_ui now writes to the gitignored config/selectors.discovered.json. Never put curated selectors in either file.",
   "_anchorPriority": [
     "1. icons — Material Symbols ligature names, rendered as the button's leading text. Identical in every language.",
     "2. aria  — case-insensitive aria-label substrings. Google localises these too.",

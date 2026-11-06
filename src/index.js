@@ -91,7 +91,6 @@ const TOOL_DEFINITIONS = [
         ratio: { type: 'string', description: 'Aspect ratio: 1:1, 16:9, 9:16, 4:3, 3:4. For a video keyframe use the ratio flow_compile_video_prompt returned.', default: '16:9' },
         reference_images: { type: 'array', items: { type: 'string' }, description: 'Local image paths attached as ingredient chips before Generate. An image whose file name the project already holds is picked from Flow\'s picker instead of uploaded again. Missing files fail before Flow is touched.' },
         ingredients: { type: 'array', items: { type: 'string' }, description: 'Names of existing project images/characters to reference via "@name" (e.g., ["Bob the Astronaut", "Image 3"]). Use flow_list_mention_options to discover available names.' },
-        brand: { type: 'string', description: 'Brand context for automatic model selection: premium, standard.' },
         project_name: { type: 'string', description: 'Name for the project (will reuse existing project with same campaign, or create new).' },
         campaign: { type: 'string', description: 'Campaign identifier for project matching (e.g., "summer-2026", "new-collection").' },
       },
@@ -351,11 +350,10 @@ async function runTool(name, args) {
       if (oauthRequired) {
         return { content: [{ type: 'text', text: JSON.stringify({
           status: 'oauth_required',
-          message: 'Google Flow requires OAuth authentication. Open Chrome Default manually once:\n'
-            + '  1. Launch: google-chrome --profile-directory="Default"\n'
-            + '  2. Navigate to: https://labs.google/fx/tools/flow/tools/grid-architect\n'
-            + '  3. Complete the Google sign-in (one time)\n'
-            + '  4. Retry this MCP tool in headless mode',
+          message: 'Google Flow needs the owner to sign in again. Only a human can do this:\n'
+            + '  1. Open the Flow Chrome (flow-chrome.service, display :98 over VNC)\n'
+            + '  2. Go to https://flow.google.com/ and complete the Google sign-in\n'
+            + '  3. Retry this MCP tool',
           browserType: 'Chrome Default',
           account: accountCheck?.account || null,
           url: page.url().substring(0, 100),
