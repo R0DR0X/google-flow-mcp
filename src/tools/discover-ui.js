@@ -6,7 +6,7 @@ import { detectPageElements } from '../browser/safe-actions.js';
 import fs from 'fs';
 import path from 'path';
 import { getFlowHome } from '../utils/config.js';
-import { ensureProjectInContext, navigateToSidebar } from '../navigation/project-navigator.js';
+import { ensureProjectInContext, navigateToSidebar, waitForProjectGrid } from '../navigation/project-navigator.js';
 import { projectRootOf, isNotFoundUrl, chooseGridArchitect } from '../flow-tools/tool-rules.js';
 import { openToolsPage, readAllTools, openToolCard, readAppletElements } from '../flow-tools/tools-ui.js';
 
@@ -123,6 +123,12 @@ export async function handleDiscoverUi(args = {}) {
     } else {
       await page.goto(target.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await page.waitForTimeout(3000);
+      // The grid pages (image, video and the sidebar filters) first show a
+      // "Cargando..." shell; read them only once the grid has rendered.
+      if (target.needsProject && !/\/tools$/.test(target.url) && !isNotFoundUrl(page.url())
+          && !(await waitForProjectGrid(page))) {
+        throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `The project grid at ${target.url} did not finish loading.`);
+      }
       if (target.sidebar && !(await navigateToSidebar(page, target.sidebar))) {
         throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `The project sidebar has no "${target.sidebar}" entry.`);
       }

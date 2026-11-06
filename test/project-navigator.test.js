@@ -7,7 +7,10 @@ import {
   isProjectTitleInput,
   typeIntoFocusedTitle,
   renameCurrentProject,
+  navigateToSidebar,
+  waitForProjectGrid,
 } from '../src/navigation/project-navigator.js';
+import { setPage } from '../src/browser/connect.js';
 
 const A = 'https://flow.google.com/project/aaaaaaaa-0000-0000-0000-000000000000';
 const B = 'https://flow.google.com/project/bbbbbbbb-0000-0000-0000-000000000000';
@@ -156,6 +159,19 @@ test('typing a name goes only into a focused title input, and Enter only while i
   assert.deepEqual(page.keys, [['press', 'Control+a'], ['type', 'Spring'], ['press', 'Enter']]);
 });
 
+test('a project name with line breaks never types an Enter', async () => {
+  const page = fakeRenamePage([TITLE, TITLE]);
+  assert.equal(await typeIntoFocusedTitle(page, '  Spring\nLaunch\r\n\tTeaser \n'), true);
+  // The one Enter is the commit after typing; the name itself carries none.
+  assert.deepEqual(page.keys, [['press', 'Control+a'], ['type', 'Spring Launch Teaser'], ['press', 'Enter']]);
+});
+
+test('a project name made only of line breaks types nothing and renames nothing', async () => {
+  const page = fakeRenamePage([TITLE, TITLE]);
+  assert.equal(await renameCurrentProject(page, '\n\r\n '), false);
+  assert.deepEqual(page.keys, []);
+});
+
 test('nothing is typed when focus is in the prompt editor', async () => {
   const page = fakeRenamePage([PROMPT]);
   assert.equal(await typeIntoFocusedTitle(page, 'Spring'), false);
@@ -180,4 +196,67 @@ test('a rename that hits a page error reports false instead of throwing', async 
   page.locator = () => { throw new Error('page crashed'); };
   page.evaluate = async () => { throw new Error('page crashed'); };
   assert.equal(await renameCurrentProject(page, 'Spring'), false);
+});
+
+// ─── sidebar and grid loading ───────────────────────────────────────────────
+
+/**
+ * A project page whose controls appear only after `readyAfter` visibility
+ * checks, like the grid while Flow still shows "Cargando...". `visible`
+ * decides which selectors exist once loaded.
+ */
+function loadingPage({ readyAfter = 0, visible = () => true } = {}) {
+  const state = { checks: 0, clicks: [], waited: 0 };
+  const page = {
+    state,
+    url: () => A,
+    locator: (sel) => ({
+      first() { return this; },
+      isVisible: async () => {
+        state.checks += 1;
+        return state.checks > readyAfter && visible(sel);
+      },
+      waitFor: async ({ timeout }) => {
+        if (state.checks++ >= readyAfter && visible(sel)) return;
+        throw new Error(`timeout ${timeout}`);
+      },
+      click: async () => { state.clicks.push(sel); },
+    }),
+    evaluate: async () => ({ buttons: [], inputs: [], links: [], dropdowns: [], headings: [], labels: [] }),
+    waitForTimeout: async (ms) => { state.waited += ms; },
+    waitForLoadState: async () => {},
+    screenshot: async () => { throw new Error('no screenshots in unit tests'); },
+  };
+  setPage(page);
+  return page;
+}
+
+test('the sidebar lookup keeps trying while the project grid is still loading', async () => {
+  const page = loadingPage({ readyAfter: 60, visible: (sel) => sel.includes('Escenas') });
+  assert.equal(await navigateToSidebar(page, 'Scenes', { timeoutMs: 20_000 }), true);
+  assert.equal(page.state.clicks.length, 1);
+  assert.match(page.state.clicks[0], /Escenas/);
+});
+
+test('the sidebar lookup gives up after its time bound', async () => {
+  const page = loadingPage({ visible: () => false });
+  const started = Date.now();
+  assert.equal(await navigateToSidebar(page, 'Scenes', { timeoutMs: 300 }), false);
+  assert.ok(Date.now() - started < 5_000, 'bounded');
+  assert.deepEqual(page.state.clicks, []);
+});
+
+test('the all-media filter is found by its es-419 label', async () => {
+  const page = loadingPage({ visible: (sel) => sel.includes('Todos los elementos multimedia') && sel.startsWith('button') });
+  assert.equal(await navigateToSidebar(page, 'All Media', { timeoutMs: 1_000 }), true);
+  assert.match(page.state.clicks[0], /Todos los elementos multimedia/);
+});
+
+test('the project grid counts as loaded only once its editor or sidebar shows', async () => {
+  const ready = loadingPage({ readyAfter: 2 });
+  assert.equal(await waitForProjectGrid(ready, { timeoutMs: 5_000, pollMs: 10 }), true);
+  assert.ok(ready.state.checks > 2, 'it waited past the loading state');
+
+  const stuck = loadingPage({ visible: () => false });
+  assert.equal(await waitForProjectGrid(stuck, { timeoutMs: 200, pollMs: 10 }), false);
 });

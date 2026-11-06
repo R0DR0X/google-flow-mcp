@@ -733,7 +733,7 @@
       }
     },
     "allMedia": {
-      "_confirmed": "Observed live in the es-419 UI on 2026-08-13",
+      "_confirmed": "Observed live in the es-419 UI on 2026-08-13; renamed \"Todos los elementos multimedia\" by 2026-11-06",
       "icons": [
         "dashboard"
       ],
@@ -741,6 +741,7 @@
         "all media",
         "todas as mídias",
         "todo el contenido multimedia",
+        "todos los elementos multimedia",
         "tous les médias"
       ],
       "text": {
@@ -748,6 +749,7 @@
           "All media"
         ],
         "es": [
+          "Todos los elementos multimedia",
           "Todo el contenido multimedia"
         ],
         "fr": [

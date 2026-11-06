@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   labelTexts,
   iconNames,
+  ariaTerms,
   labelRegex,
   selectorFor,
   inputSelectorFor,
@@ -118,6 +119,12 @@ test('sidebar icons match what Flow actually renders', () => {
   assert.ok(iconNames('tools').includes('apps_spark_2'));
   assert.ok(iconNames('allMedia').includes('dashboard'));
   assert.ok(iconNames('scenes').includes('movie'));
+});
+
+test('the all-media filter reads "Todos los elementos multimedia" in es-419', () => {
+  // Live sidebar on 2026-11-06: "dashboard Todos los elementos multimedia".
+  assert.ok(labelTexts('allMedia').includes('Todos los elementos multimedia'));
+  assert.ok(ariaTerms('allMedia').includes('todos los elementos multimedia'));
 });
 
 test('new project reads "Proyecto nuevo" with the add_2 ligature', () => {

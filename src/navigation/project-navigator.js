@@ -4,7 +4,7 @@ import { get } from '../utils/config.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
-import { selectorFor, labelTexts, ariaTerms, keyForUiName } from '../browser/selectors.js';
+import { selectorFor, labelTexts, ariaTerms, iconNames, keyForUiName, PROMPT_EDITOR_SELECTOR } from '../browser/selectors.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -210,11 +210,22 @@ async function focusedElementInfo(page) {
 }
 
 /**
+ * A name as it can be typed: keyboard.type presses Enter for "\n" and Tab for
+ * "\t", so line breaks and other control characters become single spaces.
+ */
+export function cleanProjectName(name) {
+  if (name === undefined || name === null) return '';
+  return String(name).replace(/\s*[\u0000-\u001f\u007f]+\s*/g, ' ').trim();
+}
+
+/**
  * Type the name into the focused project title input and commit it with Enter.
  * Types nothing unless focus is verifiably on that input, and presses Enter
  * only if it is still there after typing.
  */
-export async function typeIntoFocusedTitle(page, newName) {
+export async function typeIntoFocusedTitle(page, rawName) {
+  const newName = cleanProjectName(rawName);
+  if (!newName) return false;
   if (!isProjectTitleInput(await focusedElementInfo(page))) {
     logger.warn('Rename skipped: focus is not on the project title input');
     return false;
@@ -302,7 +313,8 @@ async function renameViaTitle(page, newName) {
  * verified project title input, and any failure is logged and reported as
  * false, never thrown, so a rename can never fail the tool that asked for it.
  */
-export async function renameCurrentProject(page, newName) {
+export async function renameCurrentProject(page, rawName) {
+  const newName = cleanProjectName(rawName);
   if (!newName) return false;
   logger.info('Renaming project...', { newName });
 
@@ -437,10 +449,12 @@ export async function createNewProject(page, name, campaign) {
  * Ensure we are inside the right project. See decideProjectAction for the
  * rules; this performs its decision.
  *
- * context = { campaign, name, forceNew }
+ * context = { campaign, name, forceNew }; name is cleaned (cleanProjectName)
+ * once here, before it is stored or typed.
  * Returns { url, reused, projectId, id?, name? }
  */
-export async function ensureProjectInContext(page, context = {}) {
+export async function ensureProjectInContext(page, rawContext = {}) {
+  const context = { ...rawContext, name: cleanProjectName(rawContext.name) || undefined };
   const store = loadProjects();
   const decision = decideProjectAction({
     currentUrl: page.url(),
@@ -506,11 +520,36 @@ async function createAndRemember(page, context) {
 }
 
 /**
+ * Wait until the project grid has rendered: Flow first paints a "Cargando..."
+ * shell, and domcontentloaded fires long before the sidebar or the prompt
+ * editor exist. Both anchors are language-free (the all-media filter's icon
+ * ligature and the ProseMirror editor). Returns false once timeoutMs passes.
+ */
+export async function waitForProjectGrid(page, { timeoutMs = 20000, pollMs = 500 } = {}) {
+  const anchors = [
+    PROMPT_EDITOR_SELECTOR,
+    ...iconNames('allMedia').map((icon) => `button:has(mat-icon:text-is("${icon}"))`),
+  ];
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    for (const selector of anchors) {
+      if (await page.locator(selector).first().isVisible().catch(() => false)) return true;
+    }
+    if (Date.now() >= deadline) {
+      logger.warn('The project grid did not finish loading', { timeoutMs, url: page.url() });
+      return false;
+    }
+    await page.waitForTimeout(pollMs);
+  }
+}
+
+/**
  * Navigate to a section in the current project's sidebar.
  * sections: "Characters", "Scenes", "Tools", "Trash"
+ * Retries for up to timeoutMs while the sidebar renders.
  * Returns true if navigation succeeded, false otherwise.
  */
-export async function navigateToSidebar(page, section) {
+export async function navigateToSidebar(page, section, { timeoutMs = 15000, pollMs = 500 } = {}) {
   logger.info('Navigating to sidebar section', { section });
 
   // Callers pass English names ("Characters", "Scenes"). Google serves the
@@ -534,16 +573,23 @@ export async function navigateToSidebar(page, section) {
     }
   }
 
-  for (const selector of selectors) {
-    try {
-      const el = page.locator(selector).first();
-      if (await el.isVisible().catch(() => false)) {
-        await el.click();
-        await page.waitForTimeout(1500);
-        logger.info('Sidebar navigation done', { section, selector });
-        return true;
-      }
-    } catch { /* try next */ }
+  // The sidebar renders after the grid shell, so keep looking for a bounded
+  // time instead of judging the page by its first paint.
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    for (const selector of selectors) {
+      try {
+        const el = page.locator(selector).first();
+        if (await el.isVisible().catch(() => false)) {
+          await el.click();
+          await page.waitForTimeout(1500);
+          logger.info('Sidebar navigation done', { section, selector });
+          return true;
+        }
+      } catch { /* try next */ }
+    }
+    if (Date.now() >= deadline) break;
+    await page.waitForTimeout(pollMs);
   }
 
   // Fallback: detect all buttons and log them
