@@ -25,6 +25,7 @@ import {
   detectLimitMessage,
   detectGenerationFailure,
   buildCompletedResult,
+  videoWaitMs,
 } from '../video/video-state.js';
 import {
   promptEditor,
@@ -43,12 +44,10 @@ import {
   readVideoTiles,
   resolveVideoUrl,
   readStatusText,
+  isSpendDialogText,
 } from '../video/flow-video-ui.js';
 
 const CREDIT_NOTE = 'Video generation in Flow draws down the monthly credit pool.';
-
-// Flow video takes roughly 60-180 s; never wait less than five minutes.
-const MIN_VIDEO_WAIT_MS = 300000;
 
 export async function handleGenerateVideo(args) {
   const autoConfirm = args.auto_confirm === true;
@@ -192,117 +191,18 @@ export async function handleGenerateVideo(args) {
     }
     const preGenerateScreenshot = await takeScreenshot(page, 'video-pre-generate-verification');
 
-    const generateBtn = generateButton(page);
-    if (!(await generateBtn.isVisible().catch(() => false))) {
-      throw new FlowError(ErrorCodes.GENERATION_BUTTON_DISABLED, 'Generate button not found');
-    }
-    if (await generateBtn.isDisabled().catch(() => false)) {
-      throw new FlowError(ErrorCodes.GENERATION_BUTTON_DISABLED, 'Generate button is disabled');
-    }
-
-    // Baselines, so nothing that was already on the page passes for new.
-    await scrollGridToTop(page);
-    const beforeKeys = new Set((await readVideoTiles(page)).map((t) => t.key).filter(Boolean));
-    const statusBefore = await readStatusText(page);
-    const confirmBaseline = await countConfirmButtons(page);
-
-    logger.info('Clicking Generate — video credits will be consumed', { model, duration, creditEstimate });
-    await generateBtn.click();
-    // The paid wait starts now; restart the job clock so the queue does not
-    // reap the job for time spent staging.
-    jobQueue.startJob(job.id);
-
-    // Flow may ask first: (A) the agent posts an "Accept?" control, or (B) a
-    // credit dialog appears. Most often (C) it just starts.
-    let flowMode = 'direct';
-    const confirmDeadline = Date.now() + Math.max(get('agentResponseTimeoutMs', 5000), 8000);
-    while (Date.now() < confirmDeadline) {
-      const accepted = await acceptBlockingDialogs(page, { allowSpend: true });
-      if (accepted.length > 0) { flowMode = 'dialog'; break; }
-      const clicked = await clickNewConfirmButton(page, confirmBaseline);
-      if (clicked) { flowMode = 'agent'; break; }
-      await page.waitForTimeout(500);
-    }
-    logger.info('Generation flow', { mode: flowMode });
-
-    const pollMs = get('generationPollIntervalMs', 5000);
-    const waitMs = Math.max(MIN_VIDEO_WAIT_MS, get('jobTimeoutMs', MIN_VIDEO_WAIT_MS));
-    const started = Date.now();
-    let fresh = [];
-    let lastShot = started;
-    while (Date.now() - started < waitMs) {
-      await page.waitForTimeout(pollMs);
-      await acceptBlockingDialogs(page, { allowSpend: true });
-
-      const lines = newTextLines(statusBefore, await readStatusText(page))
-        .filter((l) => !prompt.includes(l));
-      const limit = detectLimitMessage(lines);
-      if (limit) {
-        await takeScreenshot(page, 'video-limit-reached');
-        throw new FlowError(ErrorCodes.GOOGLE_LIMIT_REACHED, `Flow refused the video: ${limit}`, { message: limit });
-      }
-      const failure = detectGenerationFailure(lines);
-      if (failure) {
-        await takeScreenshot(page, 'video-generation-failed');
-        throw new FlowError(ErrorCodes.GENERATION_FAILED, `Flow could not generate the video: ${failure}`, { message: failure });
-      }
-
-      fresh = pickNewVideos(beforeKeys, await readVideoTiles(page), quantity);
-      if (fresh.length >= quantity) break;
-
-      if (Date.now() - lastShot >= 60000) {
-        lastShot = Date.now();
-        logger.info('Still waiting for the video', { elapsedMs: lastShot - started });
-        await takeScreenshot(page, `video-wait-${Math.round((lastShot - started) / 1000)}s`);
-      }
-    }
-
-    if (fresh.length === 0) {
-      await takeScreenshot(page, 'video-not-detected');
-      throw new FlowError(ErrorCodes.GENERATION_TIMEOUT,
-        `No new video appeared within ${Math.round(waitMs / 1000)} s. It may still finish in the Flow project: ${page.url()}`,
-        { waitMs, projectUrl: page.url() });
-    }
-
-    const videoUrls = [];
-    for (const tile of fresh) {
-      const url = await resolveVideoUrl(page, tile.key);
-      if (url) videoUrls.push(url);
-    }
-
-    // Save in the same call. A failed save is reported, never allowed to
-    // throw away a generation that was already paid for.
-    let files = [];
-    let downloadError = null;
-    if (videoUrls.length === 0) {
-      downloadError = 'The new video tile appeared but its video URL could not be read.';
-    } else {
-      try {
-        const download = await handleDownloadLatest({ urls: videoUrls });
-        files = download.files || [];
-      } catch (err) {
-        downloadError = err.message;
-        logger.warn('Video generated but the download failed', { error: err.message });
-      }
-    }
-
-    const result = buildCompletedResult({
+    const result = await clickGenerateAndCollect(page, {
       jobId: job.id,
       model,
       ratio,
       duration,
       quantity,
       prompt,
-      videoUrls,
-      files,
-      downloadError,
-      projectUrl: page.url(),
-      ...staged,
-      videos_detected: fresh.length,
-      flow_mode: flowMode,
-      credits_note: CREDIT_NOTE,
-      pre_generate_screenshot: preGenerateScreenshot,
-      screenshot: await takeScreenshot(page, 'video-completed'),
+      extra: {
+        ...staged,
+        credits_note: CREDIT_NOTE,
+        pre_generate_screenshot: preGenerateScreenshot,
+      },
     });
     saveMetadata(job.id, { type: 'video', ...result });
     jobQueue.completeJob(job.id, result);
@@ -312,4 +212,145 @@ export async function handleGenerateVideo(args) {
     jobQueue.failJob(job.id, err);
     throw err;
   }
+}
+
+/**
+ * Click Generate once and wait for the new video(s), then read their URLs and
+ * save them. Everything after the click has been paid for.
+ *
+ * @param {import('playwright').Page} page
+ * @param {{jobId: string, model: string, ratio: string, duration: string,
+ *   quantity: number, prompt: string, extra?: object}} request
+ * @param {{download?: Function}} [deps] - the saver, replaceable in tests
+ */
+export async function clickGenerateAndCollect(page, {
+  jobId, model, ratio, duration, quantity, prompt, extra = {},
+}, { download = handleDownloadLatest } = {}) {
+  const generateBtn = generateButton(page);
+  if (!(await generateBtn.isVisible().catch(() => false))) {
+    throw new FlowError(ErrorCodes.GENERATION_BUTTON_DISABLED, 'Generate button not found');
+  }
+  if (await generateBtn.isDisabled().catch(() => false)) {
+    throw new FlowError(ErrorCodes.GENERATION_BUTTON_DISABLED, 'Generate button is disabled');
+  }
+
+  // Baselines, so nothing that was already on the page passes for new.
+  await scrollGridToTop(page);
+  const beforeKeys = new Set((await readVideoTiles(page)).map((t) => t.key).filter(Boolean));
+  const statusBefore = await readStatusText(page);
+  const confirmBaseline = await countConfirmButtons(page, { allowSpend: true });
+
+  logger.info('Clicking Generate — video credits will be consumed', { model, duration, creditEstimate: extra.credits_estimate });
+  await generateBtn.click();
+  // The paid wait starts now; restart the job clock so the queue does not
+  // reap the job for time spent staging.
+  jobQueue.startJob(jobId);
+
+  // Flow may ask first: (A) the agent posts an "Accept?" control, or (B) a
+  // credit dialog appears. Most often (C) it just starts. One click on
+  // Generate pays for one generation, so at most one spend confirmation is
+  // accepted per call; a second one is left for the owner to look at.
+  let flowMode = 'direct';
+  let spendAccepted = false;
+  const acceptDialogs = async () => {
+    const accepted = await acceptBlockingDialogs(page, { allowSpend: !spendAccepted });
+    if (accepted.some(isSpendDialogText)) spendAccepted = true;
+    return accepted;
+  };
+  const confirmDeadline = Date.now() + Math.max(get('agentResponseTimeoutMs', 5000), 8000);
+  while (Date.now() < confirmDeadline) {
+    if ((await acceptDialogs()).length > 0) { flowMode = 'dialog'; break; }
+    const clicked = await clickNewConfirmButton(page, confirmBaseline, { allowSpend: true });
+    if (clicked) { spendAccepted = true; flowMode = 'agent'; break; }
+    await page.waitForTimeout(500);
+  }
+  logger.info('Generation flow', { mode: flowMode });
+
+  const pollMs = get('generationPollIntervalMs', 5000);
+  const waitMs = videoWaitMs(jobQueue.timeoutMs);
+  const started = Date.now();
+  let fresh = [];
+  let lastShot = started;
+  while (Date.now() - started < waitMs) {
+    await page.waitForTimeout(pollMs);
+    await acceptDialogs().catch((err) => logger.warn('Could not check Flow dialogs', { error: err.message }));
+
+    const lines = newTextLines(statusBefore, await readStatusText(page))
+      .filter((l) => !prompt.includes(l));
+    const limit = detectLimitMessage(lines);
+    if (limit) {
+      await takeScreenshot(page, 'video-limit-reached');
+      throw new FlowError(ErrorCodes.GOOGLE_LIMIT_REACHED, `Flow refused the video: ${limit}`, { message: limit });
+    }
+    const failure = detectGenerationFailure(lines);
+    if (failure) {
+      await takeScreenshot(page, 'video-generation-failed');
+      throw new FlowError(ErrorCodes.GENERATION_FAILED, `Flow could not generate the video: ${failure}`, { message: failure });
+    }
+
+    fresh = pickNewVideos(beforeKeys, await readVideoTiles(page), quantity);
+    if (fresh.length >= quantity) break;
+
+    if (Date.now() - lastShot >= 60000) {
+      lastShot = Date.now();
+      logger.info('Still waiting for the video', { elapsedMs: lastShot - started });
+      await takeScreenshot(page, `video-wait-${Math.round((lastShot - started) / 1000)}s`);
+    }
+  }
+
+  if (fresh.length === 0) {
+    await takeScreenshot(page, 'video-not-detected');
+    throw new FlowError(ErrorCodes.GENERATION_TIMEOUT,
+      `No new video appeared within ${Math.round(waitMs / 1000)} s. It may still finish in the Flow project: ${page.url()}`,
+      { waitMs, projectUrl: page.url() });
+  }
+
+  // From here on nothing may throw: the videos exist and were paid for, so
+  // every problem is reported next to whatever was recovered and the project
+  // URL, where the owner can always fetch them.
+  const problems = [];
+  const videoUrls = [];
+  for (const [i, tile] of fresh.entries()) {
+    try {
+      const url = await resolveVideoUrl(page, tile.key);
+      if (url) videoUrls.push(url);
+      else problems.push(`The URL of new video ${i + 1} could not be read.`);
+    } catch (err) {
+      problems.push(`The URL of new video ${i + 1} could not be read: ${err.message}`);
+      logger.warn('Video generated but its URL could not be read', { error: err.message });
+    }
+  }
+
+  let files = [];
+  if (videoUrls.length > 0) {
+    try {
+      const saved = await download({ urls: videoUrls });
+      files = saved.files || [];
+      const failed = saved.failed || [];
+      if (failed.length > 0) {
+        problems.push(`${failed.length} of ${videoUrls.length} video(s) could not be saved: ${JSON.stringify(failed)}`);
+      }
+    } catch (err) {
+      problems.push(err.message);
+      logger.warn('Video generated but the download failed', { error: err.message });
+    }
+  }
+  const downloadError = problems.length > 0 ? problems.join(' ') : null;
+
+  return buildCompletedResult({
+    jobId,
+    model,
+    ratio,
+    duration,
+    quantity,
+    prompt,
+    videoUrls,
+    files,
+    downloadError,
+    projectUrl: page.url(),
+    ...extra,
+    videos_detected: fresh.length,
+    flow_mode: flowMode,
+    screenshot: await takeScreenshot(page, 'video-completed'),
+  });
 }

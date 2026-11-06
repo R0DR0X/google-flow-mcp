@@ -1,5 +1,5 @@
 /**
- * Pure interpretation of what Flow's video UI shows.
+ * Pure interpretation of what Flow's prompt box shows, in Video and Image mode.
  *
  * The browser side (flow-video-ui.js) only reads text and URLs off the page;
  * deciding what they mean happens here, where it can be unit-tested without a
@@ -21,15 +21,20 @@ export const RATIO_ICONS = Object.fromEntries(
 // The mode word is localised; these are the variants of the two Flow modes.
 const VIDEO_MODE_WORDS = /^(video|vídeo|vidéo)$/i;
 const IMAGE_MODE_WORDS = /^(image|imagen|imagem|images|imágenes)$/i;
+// In Image mode the chip names the model instead of the mode.
+const IMAGE_MODEL_NAMES = /\b(nano banana|imagen \d)/i;
 
 /**
  * Parse the settings chip in the prompt box, e.g.
- * "Video · 720p · 8 s crop_16_9 x1". Veo models show no resolution.
+ * "Video · 720p · 8 s crop_16_9 x1" or, in Image mode,
+ * "🍌 Nano Banana Pro crop_9_16 x1". Veo models show no resolution.
  */
 export function parseSettingsChip(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   const first = clean.split('·')[0].trim();
-  const mode = VIDEO_MODE_WORDS.test(first) ? 'video' : IMAGE_MODE_WORDS.test(first) ? 'image' : null;
+  const mode = VIDEO_MODE_WORDS.test(first) ? 'video'
+    : IMAGE_MODE_WORDS.test(first) || IMAGE_MODEL_NAMES.test(first) ? 'image'
+      : null;
 
   const resolution = (clean.match(/\b(\d{3,4}p)\b/) || [])[1] || null;
   const durationMatch = clean.match(/\b(\d+)\s*s\b/);
@@ -47,11 +52,13 @@ export function parseSettingsChip(text) {
 
 /**
  * Compare what was requested with what the chip says is staged.
+ * `expected.mode` defaults to "video".
  * @returns {string[]} one human-readable line per mismatch
  */
 export function checkStagedSettings(expected, chip) {
   const problems = [];
-  if (chip.mode !== 'video') problems.push(`mode is "${chip.mode}", expected "video"`);
+  const mode = expected.mode || 'video';
+  if (chip.mode !== mode) problems.push(`mode is "${chip.mode}", expected "${mode}"`);
   for (const field of ['ratio', 'duration', 'quantity']) {
     if (expected[field] !== undefined && chip[field] !== expected[field]) {
       problems.push(`${field} requested ${expected[field]} but Flow shows ${chip[field]}`);
@@ -60,23 +67,38 @@ export function checkStagedSettings(expected, chip) {
   return problems;
 }
 
-/** Menu items render as "<icon ligature><model name>", e.g. "volume_upVeo 3.1 - Lite". */
+/**
+ * Menu items render as "<icon><model name>": an icon ligature for video
+ * ("volume_upVeo 3.1 - Lite"), an emoji for image ("🍌 Nano Banana Pro").
+ */
 export function stripLeadingIcon(text) {
-  return String(text || '').replace(/^[a-z0-9_]+(?=[A-Z])/, '').replace(/\s+/g, ' ').trim();
+  return String(text || '')
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/^[a-z0-9_]+(?=[A-Z])/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
  * Every model menu option that can serve a requested model, in menu order.
  * "Omni Flash" is a family listed by version ("Omni 1.2 Flash", "Omni 1.1
  * Flash"); the versions differ in which durations they offer and in cost, so
- * the caller tries them in order. Any other name is one exact option.
+ * the caller tries them in order. Any other name is one exact option or,
+ * when Flow lists only a newer point version of it ("Nano Banana 2" shown as
+ * "Nano Banana 2.1"), that version.
  * @returns {string[]} raw option texts, so the caller can click them
  */
 export function modelCandidates(model, optionTexts) {
   const target = String(model || '').toLowerCase();
   const exact = optionTexts.filter((t) => stripLeadingIcon(t).toLowerCase() === target);
-  if (exact.length > 0 || target !== 'omni flash') return exact.slice(0, 1);
-  return optionTexts.filter((t) => /^omni\b.*\bflash$/i.test(stripLeadingIcon(t)));
+  if (exact.length > 0) return exact.slice(0, 1);
+  if (target === 'omni flash') {
+    return optionTexts.filter((t) => /^omni\b.*\bflash$/i.test(stripLeadingIcon(t)));
+  }
+  if (!/\d$/.test(target)) return [];
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const version = new RegExp(`^${escaped}(\\.\\d+)+$`, 'i');
+  return optionTexts.filter((t) => version.test(stripLeadingIcon(t))).slice(0, 1);
 }
 
 /** The first candidate (the newest listed version for a family name), or null. */
@@ -103,15 +125,17 @@ export function mediaKey(url) {
 }
 
 /**
- * The newest video tiles that were not on the page before Generate was
- * clicked, in page order (Flow lists the most recent first). Tiles still
- * rendering have no key yet and are skipped.
+ * The newest media tiles (video or image) that were not on the page before
+ * Generate was clicked, in page order (Flow lists the most recent first).
+ * Tiles still rendering have no key yet and are skipped.
  */
-export function pickNewVideos(beforeKeys, tiles, quantity) {
+export function pickNewMedia(beforeKeys, tiles, quantity) {
   return tiles
     .filter((t) => t.key && !beforeKeys.has(t.key))
     .slice(0, quantity);
 }
+
+export const pickNewVideos = pickNewMedia;
 
 /** Lines present in `after` but not in `before`, trimmed, blanks dropped. */
 export function newTextLines(before, after) {
@@ -159,6 +183,16 @@ export function detectGenerationFailure(lines) {
 export function parseCreditEstimate(text) {
   const match = String(text || '').match(/(\d+)\s*(?:cr[ée]ditos?|credits?)\b/i);
   return match ? Number(match[1]) : null;
+}
+
+// Time kept back from the queue's job timeout for reading the video URLs and
+// saving the files after the wait; without it the queue reaps a paid job
+// mid-poll.
+export const VIDEO_WAIT_MARGIN_MS = 90000;
+
+/** How long to wait for a paid video, given the queue's job timeout. */
+export function videoWaitMs(jobTimeoutMs) {
+  return Math.max(0, jobTimeoutMs - VIDEO_WAIT_MARGIN_MS);
 }
 
 export function buildCompletedResult({

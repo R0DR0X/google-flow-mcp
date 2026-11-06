@@ -13,8 +13,8 @@ import {
 } from './video-state.js';
 
 /**
- * Browser-side helpers for Flow's video prompt box (flow.google.com, read off
- * the live es-419 DOM on 2026-11-06).
+ * Browser-side helpers for Flow's prompt box, in Video and Image mode
+ * (flow.google.com, read off the live es-419 DOM on 2026-11-06).
  *
  * Anchors are structural (Angular component tags, ARIA roles) or Material
  * Symbols ligatures, which are the same bytes in every language:
@@ -26,18 +26,23 @@ import {
  *     button "arrow_forward"                   Generate — never clicked here
  *     flow-ingredient-chip                     one per attached reference
  *   flow-prompt-box-settings                   panel opened by the chip
- *     button[role=radio] "videocam…" / "chrome_extension…" / "crop_16_9…" /
- *       "8 s" / "x1"                           mat-button-toggles
+ *     button[role=radio] "image…" / "videocam…" / "chrome_extension…" /
+ *       "crop_16_9…" / "8 s" / "x1"             mat-button-toggles
  *     button[aria-haspopup=menu] "… arrow_drop_down" → [role=menuitem]
+ *     "La generación usará N créditos"          cost of the staged settings
+ *   In Image mode the chip reads "🍌 Nano Banana Pro crop_9_16 x1".
  *   flow-add-menu-popover-content              ingredient picker
  *     button "upload…"                         opens a native file chooser
  *     [role=option] .asset-title               one row per asset
  *   flow-video-tile                            a video in the project grid;
  *     img.thumbnail, swapped for <video src> on hover
+ *   flow-image-tile                            an image in the project grid;
+ *     flow-pending-tile while rendering, then
+ *     img[src=flow-content.google/image/<uuid>?Expires=…]
  *
  * safe-actions.configureGenerationUI targets the previous UI (role=tab ids
  * "trigger-VIDEO", a Slate editor), none of which exists any more, so the
- * video path drives the settings panel itself.
+ * video and image paths drive the settings panel themselves.
  */
 
 export const PROMPT_BOX = 'flow-base-prompt-box';
@@ -55,7 +60,7 @@ const ADD_TO_PROMPT_RE = new RegExp(
 
 // Exact button texts that confirm a dialog: the shared "accept" vocabulary
 // plus consent wording. SPEND_TEXTS confirm a paid generation and are only
-// clicked once the caller has authorised spending (auto_confirm=true).
+// clicked when the caller passes allowSpend (video with auto_confirm=true).
 const CONFIRM_TEXTS = [
   ...labelTexts('accept'),
   'Acepto', 'Entendido', 'I agree', 'Agree', 'Got it',
@@ -65,7 +70,12 @@ const SPEND_TEXTS = ['Continuar', 'Generar', 'Sí', 'Continue', 'Generate', 'Yes
 // A dialog that talks about credits or generating is a spend confirmation.
 const SPEND_DIALOG_RE = /cr[ée]dit|generat|generaci|gerar/i;
 
-const isConfirmText = (text, allowSpend = true) => {
+/** Whether an accepted dialog's text reads as a credit/spend confirmation. */
+export function isSpendDialogText(text) {
+  return SPEND_DIALOG_RE.test(String(text || ''));
+}
+
+const isConfirmText = (text, allowSpend = false) => {
   const t = String(text || '').trim().toLowerCase();
   return CONFIRM_TEXTS.includes(t) || (allowSpend && SPEND_TEXTS.includes(t));
 };
@@ -95,11 +105,30 @@ export async function countIngredientChips(page) {
 }
 
 /**
+ * Close any popover or menu left open (a view-settings popover, a project
+ * menu). Its transparent backdrop swallows every click on the prompt box.
+ */
+export async function dismissOverlays(page) {
+  const backdrop = page.locator('.cdk-overlay-backdrop-showing');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if ((await backdrop.count().catch(() => 0)) === 0) return;
+    await page.mouse.move(1, 1);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+  }
+  if ((await backdrop.count().catch(() => 0)) > 0) {
+    await backdrop.first().click({ force: true }).catch(() => {});
+    await page.waitForTimeout(500);
+  }
+}
+
+/**
  * Leave the project on its grid. Generating from a scene editor
- * (/project/<id>/edit/<scene>) would add a clip there, and the new video would
+ * (/project/<id>/edit/<scene>) would add a clip there, and the new media would
  * never appear as a grid tile.
  */
 export async function openProjectGrid(page) {
+  await dismissOverlays(page);
   const url = new URL(page.url());
   const match = url.pathname.match(/^(.*\/project\/[^/]+)\/.+/);
   if (match) {
@@ -134,6 +163,7 @@ export async function closeSettingsPanel(page) {
 
 /** Remove any prompt text and ingredient chips left from an earlier call. */
 export async function clearPrompt(page) {
+  await dismissOverlays(page);
   await closeSettingsPanel(page);
   const clearBtn = page.locator(`${PROMPT_BOX} button`).filter({ hasText: /^close$/ }).first();
   if (await clearBtn.isVisible().catch(() => false)) {
@@ -231,6 +261,27 @@ async function openModelMenu(page, menuBtn) {
   return items;
 }
 
+function modelMenuButton(panel) {
+  return panel.locator('button[aria-haspopup="menu"]').filter({ hasText: 'arrow_drop_down' }).first();
+}
+
+/**
+ * The model options that can serve `model`, read off the open menu.
+ * Throws MODEL_NOT_AVAILABLE naming what Flow offers when there are none.
+ */
+async function modelMenuCandidates(page, items, model, kind) {
+  const optionTexts = (await items.allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+  const candidates = modelCandidates(model, optionTexts);
+  if (candidates.length === 0) {
+    await page.keyboard.press('Escape');
+    const offered = optionTexts.map(stripLeadingIcon);
+    throw new FlowError(ErrorCodes.MODEL_NOT_AVAILABLE,
+      `Flow does not offer ${kind} model "${model}". Offered: ${offered.join(', ')}`,
+      { requested: model, offered });
+  }
+  return candidates;
+}
+
 /**
  * Select the model, trying each candidate version in menu order until one can
  * produce the requested duration. A version shows duration toggles (Omni 1.1
@@ -240,14 +291,7 @@ async function openModelMenu(page, menuBtn) {
  */
 async function selectModelForDuration(page, panel, menuBtn, model, duration) {
   let items = await openModelMenu(page, menuBtn);
-  const optionTexts = (await items.allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
-  const candidates = modelCandidates(model, optionTexts);
-  if (candidates.length === 0) {
-    await page.keyboard.press('Escape');
-    throw new FlowError(ErrorCodes.MODEL_NOT_AVAILABLE,
-      `Flow does not offer video model "${model}". Offered: ${optionTexts.map(stripLeadingIcon).join(', ')}`,
-      { requested: model, offered: optionTexts.map(stripLeadingIcon) });
-  }
+  const candidates = await modelMenuCandidates(page, items, model, 'video');
 
   const seconds = Number.parseInt(duration, 10);
   const tried = [];
@@ -277,6 +321,51 @@ async function selectModelForDuration(page, panel, menuBtn, model, duration) {
     { requested: duration, offered: tried });
 }
 
+const MODE_RADIOS = { video: /^videocam/, image: /^image/ };
+
+/**
+ * Open the settings panel, switch it to `mode`, run `configure(panel)`, then
+ * set ratio and quantity and read back model and cost. The panel is closed
+ * whatever happens.
+ *
+ * @returns {{ modelShown: string, creditEstimate: number|null }}
+ */
+async function withSettingsPanel(page, { mode, ratio, quantity }, configure) {
+  await settingsChip(page).click();
+  const panel = page.locator(SETTINGS_PANEL).first();
+  await panel.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  if (!(await panel.isVisible().catch(() => false))) {
+    throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, 'Flow\'s generation settings panel did not open.');
+  }
+
+  const label = mode === 'video' ? 'Video' : 'Image';
+  try {
+    if (!(await selectRadio(panel, MODE_RADIOS[mode]))) {
+      throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `Could not switch Flow to ${label} mode.`);
+    }
+
+    const menuBtn = modelMenuButton(panel);
+    await configure(panel, menuBtn);
+
+    const ratioIcon = RATIO_ICONS[ratio];
+    if (!ratioIcon || !(await selectRadio(panel, new RegExp(`^${ratioIcon}(?!_)`)))) {
+      throw new FlowError(ErrorCodes.RATIO_NOT_AVAILABLE,
+        `Flow does not offer ratio ${ratio} for this ${mode} model.`);
+    }
+
+    if (!(await selectRadio(panel, new RegExp(`^x${quantity}$`)))) {
+      logger.warn(`Could not set ${mode} quantity`, { quantity });
+    }
+
+    const modelShown = modelNameFromButton(await menuBtn.textContent().catch(() => ''));
+    const creditEstimate = parseCreditEstimate(await panel.innerText().catch(() => ''));
+    logger.info(`${label} settings staged`, { modelShown, creditEstimate });
+    return { modelShown, creditEstimate };
+  } finally {
+    await closeSettingsPanel(page);
+  }
+}
+
 /**
  * Drive the settings panel: Video mode, model + duration, Ingredients
  * sub-mode, ratio, quantity. Order matters — switching model changes which
@@ -285,61 +374,51 @@ async function selectModelForDuration(page, panel, menuBtn, model, duration) {
  * @returns {{ modelShown: string, creditEstimate: number|null }}
  */
 export async function configureVideoSettings(page, { model, ratio, duration, quantity, useIngredients }) {
-  await settingsChip(page).click();
-  const panel = page.locator(SETTINGS_PANEL).first();
-  await panel.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-  if (!(await panel.isVisible().catch(() => false))) {
-    throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, 'Flow\'s generation settings panel did not open.');
-  }
-
-  try {
-    if (!(await selectRadio(panel, /^videocam/))) {
-      throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, 'Could not switch Flow to Video mode.');
-    }
-
+  return withSettingsPanel(page, { mode: 'video', ratio, quantity }, async (panel, menuBtn) => {
     // Model: always picked from the menu, so "Omni Flash" resolves the same
     // way whatever version happens to be selected now.
-    const menuBtn = panel.locator('button[aria-haspopup="menu"]').filter({ hasText: 'arrow_drop_down' }).first();
     await selectModelForDuration(page, panel, menuBtn, model, duration);
 
     if (useIngredients && !(await selectRadio(panel, /^chrome_extension/))) {
       throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
         'Could not switch Flow to Ingredients, which reference images need.');
     }
+  });
+}
 
-    const ratioIcon = RATIO_ICONS[ratio];
-    if (!ratioIcon || !(await selectRadio(panel, new RegExp(`^${ratioIcon}(?!_)`)))) {
-      throw new FlowError(ErrorCodes.RATIO_NOT_AVAILABLE, `Flow does not offer ratio ${ratio} for this video model.`);
-    }
-
-    if (!(await selectRadio(panel, new RegExp(`^x${quantity}$`)))) {
-      logger.warn('Could not set video quantity', { quantity });
-    }
-
-    const modelShown = modelNameFromButton(await menuBtn.textContent().catch(() => ''));
-    const creditEstimate = parseCreditEstimate(await panel.innerText().catch(() => ''));
-    logger.info('Video settings staged', { modelShown, creditEstimate });
-    return { modelShown, creditEstimate };
-  } finally {
-    await closeSettingsPanel(page);
-  }
+/**
+ * Drive the settings panel for an image: Image mode, model, ratio, quantity.
+ *
+ * @returns {{ modelShown: string, creditEstimate: number|null }}
+ */
+export async function configureImageSettings(page, { model, ratio, quantity }) {
+  return withSettingsPanel(page, { mode: 'image', ratio, quantity }, async (panel, menuBtn) => {
+    const items = await openModelMenu(page, menuBtn);
+    const [option] = await modelMenuCandidates(page, items, model, 'image');
+    // Whole-text match: "Nano Banana 2" must not click "Nano Banana 2 Lite".
+    const exact = new RegExp(`^\\s*${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+    await items.filter({ hasText: exact }).first().click();
+    await page.waitForTimeout(900);
+  });
 }
 
 /**
  * Accept any blocking dialog (upload rights/consent, and — only with
- * allowSpend — a credit confirmation): tick its checkboxes, then click its
- * confirming button.
+ * allowSpend — one credit confirmation): tick its checkboxes, then click its
+ * confirming button. A second spend dialog in the same sweep is left alone.
  * @returns {Promise<string[]>} the text of each dialog accepted
  */
 export async function acceptBlockingDialogs(page, { allowSpend = false } = {}) {
   const accepted = [];
+  let spendAllowed = allowSpend;
   const dialogs = page.locator(DIALOGS);
   const count = await dialogs.count();
   for (let i = 0; i < count; i += 1) {
     const dialog = dialogs.nth(i);
     if (!(await dialog.isVisible().catch(() => false))) continue;
     const text = ((await dialog.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 200);
-    if (!allowSpend && SPEND_DIALOG_RE.test(text)) {
+    const spend = isSpendDialogText(text);
+    if (spend && !spendAllowed) {
       logger.warn('Left a spend confirmation dialog untouched (spending not authorised)', { text });
       continue;
     }
@@ -352,28 +431,35 @@ export async function acceptBlockingDialogs(page, { allowSpend = false } = {}) {
 
     const buttons = dialog.locator('button');
     const texts = await buttons.allTextContents();
-    const index = texts.findIndex((t) => isConfirmText(t, allowSpend));
+    const index = texts.findIndex((t) => isConfirmText(t, spendAllowed));
     if (index === -1) continue;
     await buttons.nth(index).click();
     await page.waitForTimeout(800);
     logger.info('Accepted Flow dialog', { text });
     accepted.push(text);
+    if (spend) spendAllowed = false;
   }
   return accepted;
 }
 
-/** How many visible confirm-looking buttons exist, for diffing after a click. */
-export async function countConfirmButtons(page) {
+/**
+ * How many visible confirm-looking buttons exist, for diffing after a click.
+ * Pass the same allowSpend as the clickNewConfirmButton it is a baseline for.
+ */
+export async function countConfirmButtons(page, { allowSpend = false } = {}) {
   const texts = await page.locator('button:visible').allTextContents().catch(() => []);
-  return texts.filter((t) => isConfirmText(t)).length;
+  return texts.filter((t) => isConfirmText(t, allowSpend)).length;
 }
 
-/** Click a confirm button that appeared after `baseline` (Flow agent "Accept?" flow). */
-export async function clickNewConfirmButton(page, baseline) {
+/**
+ * Click a confirm button that appeared after `baseline` (Flow agent "Accept?"
+ * flow). Buttons that spend ("Generar", "Continuar"…) count only with
+ * allowSpend, which only the paid video path passes.
+ */
+export async function clickNewConfirmButton(page, baseline, { allowSpend = false } = {}) {
   const buttons = page.locator('button:visible');
   const texts = await buttons.allTextContents().catch(() => []);
-  const indexes = texts.map((t, i) => (isConfirmText(t) ? i : -1)).filter((i) => i >= 0);
-  // Only reached after Generate was clicked with auto_confirm=true.
+  const indexes = texts.map((t, i) => (isConfirmText(t, allowSpend) ? i : -1)).filter((i) => i >= 0);
   if (indexes.length <= baseline) return null;
   // New controls render after the existing ones; the last one is the newest.
   const index = indexes[indexes.length - 1];
@@ -411,10 +497,25 @@ async function countRowsTitled(page, name) {
     .filter((el) => el.textContent.trim() === name).length, { picker: PICKER, name });
 }
 
+/** Wait up to `timeoutMs` for more than `before` ingredient chips. */
+async function waitForNewChip(page, before, timeoutMs, dialogs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await countIngredientChips(page)) > before) return true;
+    dialogs.push(...(await acceptBlockingDialogs(page)));
+    await page.waitForTimeout(500);
+  }
+  return (await countIngredientChips(page)) > before;
+}
+
 /**
  * Upload each local image through the ingredient picker and attach it to the
  * prompt as an ingredient chip. One file at a time, so every chip can be
  * checked and a failure names its file.
+ *
+ * Flow has shown two behaviours: the upload attaches the file as a chip by
+ * itself (seen 2026-11-06 17:51), or the file lands as a picker row that has
+ * to be selected and confirmed with "Add to prompt". Both are handled.
  *
  * @returns {Promise<{attached: string[], dialogs: string[]}>}
  */
@@ -435,22 +536,26 @@ export async function attachReferenceImages(page, files) {
     await chooser.setFiles(file);
     logger.info('Reference image sent to Flow', { file });
 
-    // A rights/consent dialog may appear and close the picker; reopen it.
+    // A rights/consent dialog may appear and close the picker.
     dialogs.push(...(await acceptBlockingDialogs(page)));
-    if (!(await picker.isVisible().catch(() => false))) await openPicker(page);
 
-    const index = await waitForUploadedRow(page, name, rowsBefore, 90000);
-    if (index === -1) {
-      throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `Reference image ${name} did not finish uploading.`, { file });
+    if (!(await waitForNewChip(page, chipsBefore, 5000, dialogs))) {
+      if (!(await picker.isVisible().catch(() => false))) await openPicker(page);
+      const index = await waitForUploadedRow(page, name, rowsBefore, 90000);
+      if (index === -1 && (await countIngredientChips(page)) <= chipsBefore) {
+        throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE, `Reference image ${name} did not finish uploading.`, { file });
+      }
+      if (index !== -1 && (await countIngredientChips(page)) <= chipsBefore) {
+        await picker.locator('[role="option"]').nth(index).click();
+        await page.waitForTimeout(500);
+        const addBtn = picker.locator('button').filter({ hasText: ADD_TO_PROMPT_RE }).first();
+        if (await addBtn.isVisible().catch(() => false)) await addBtn.click();
+      }
+      await waitForNewChip(page, chipsBefore, 15000, dialogs);
     }
-    await picker.locator('[role="option"]').nth(index).click();
-    await page.waitForTimeout(500);
-    await picker.locator('button').filter({ hasText: ADD_TO_PROMPT_RE }).first().click();
-
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline && (await countIngredientChips(page)) <= chipsBefore) {
-      dialogs.push(...(await acceptBlockingDialogs(page)));
-      await page.waitForTimeout(500);
+    if (await picker.isVisible().catch(() => false)) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
     }
     if ((await countIngredientChips(page)) <= chipsBefore) {
       throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
@@ -474,15 +579,36 @@ export async function scrollGridToTop(page) {
   }).catch(() => {});
 }
 
-/** Every video tile in page order, with its media key and video URL if mounted. */
+/**
+ * Every video tile in page order, with its video URL if mounted. Only a
+ * finished video gets a key: no pending overlay, and either a mounted <video>
+ * or a loaded thumbnail served over http(s). A tile still rendering shows a
+ * placeholder, which must never pass for the finished video.
+ */
 export async function readVideoTiles(page) {
   const raw = await page.evaluate(() => [...document.querySelectorAll('flow-video-tile')].map((tile) => {
     const video = tile.querySelector('video');
-    const img = tile.querySelector('img');
+    const img = tile.querySelector('img[src]');
     const videoUrl = video ? (video.currentSrc || video.getAttribute('src') || null) : null;
-    return { src: videoUrl || (img && img.getAttribute('src')) || null, videoUrl };
+    const thumb = img ? (img.currentSrc || img.getAttribute('src') || null) : null;
+    const thumbLoaded = !!thumb && /^https?:/.test(thumb) && img.naturalWidth > 0;
+    const ready = !tile.querySelector('flow-pending-tile') && (!!videoUrl || thumbLoaded);
+    return { src: videoUrl || thumb, videoUrl, ready };
   })).catch(() => []);
-  return raw.map((t, index) => ({ ...t, index, key: mediaKey(t.src) }));
+  return raw.map((t, index) => ({ ...t, index, key: t.ready ? mediaKey(t.src) : null }));
+}
+
+/**
+ * Every image tile in page order. Only a finished image (no pending overlay,
+ * pixels loaded) gets a key; `src` is its signed flow-content.google URL.
+ */
+export async function readImageTiles(page) {
+  const raw = await page.evaluate(() => [...document.querySelectorAll('flow-image-tile')].map((tile) => {
+    const img = tile.querySelector('img[src]');
+    const ready = !!img && !tile.querySelector('flow-pending-tile') && img.naturalWidth > 0;
+    return { src: img ? img.currentSrc || img.getAttribute('src') : null, ready };
+  })).catch(() => []);
+  return raw.map((t, index) => ({ ...t, index, key: t.ready ? mediaKey(t.src) : null }));
 }
 
 /**
