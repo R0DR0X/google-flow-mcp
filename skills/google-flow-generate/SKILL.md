@@ -2,7 +2,7 @@
 name: google-flow-generate
 description: "Generate images and Higgsfield-grade videos (UGC, unboxing, product review, product showcase, TV spot) on Google Flow through the google-flow MCP server, using the owner's Google AI Pro plan. Trigger: any request to generate, create or render an image or a video when no other service is named."
 metadata:
-  version: "3.0"
+  version: "3.1"
   platform: linux
   host: servidor-rodrigo
   source: ~/Documentos/trabajos/google-flow-mcp/skills/google-flow-generate/SKILL.md
@@ -25,9 +25,15 @@ Staging a video returns Flow's own `credits_estimate`. Quote that number, not
 this table.
 
 Pass the same `campaign` (for example the brand or client name) on every call
-of one job. Calls reuse the project the Flow tab is already in. A fresh MCP
-process that starts outside a project creates a new Flow project, and today the
-campaign is not saved when that happens, so keep one job inside one session.
+of one job: the first call creates the project and saves it under that
+campaign, and every later call, from any agent, reopens it. A call with no
+`campaign` and no `project_name` works in the project the Flow tab is already
+in.
+
+Hermes, Claude Code and Gentle share one Chrome tab. Each tool call that drives
+the page holds a lock on it; if another agent is using it, the call waits
+about 20 s and then fails with `JOB_IN_PROGRESS`, naming the tool holding it.
+Wait and retry; `flow_queue_status` shows who holds the tab without waiting.
 
 ## STEP 0 — Check the browser
 
@@ -57,8 +63,10 @@ supporting detail (subject, setting, lighting, composition, style), add nothing
 unasked, keep explicit constraints verbatim, phrase everything positively.
 
 `flow_generate_image` with `auto_confirm: true`, `model: "Nano Banana Pro"` for
-anything that needs fidelity, and `ratio` matched to the use. It returns
-`files[]` (saved on disk) and `image_urls` (signed, expire in hours).
+anything that needs fidelity, and `ratio` matched to the use. Pass
+`reference_images` (local paths) to base the image on a product or a person;
+an image already uploaded to the project is reused, not uploaded again. It
+returns `files[]` (saved on disk) and `image_urls` (signed, expire in hours).
 
 Open every image and compare it with the request element by element. If it
 misses, sharpen the failing element and regenerate, up to 3 times. It is free.
@@ -130,16 +138,28 @@ no references.
 | `GENERATION_FAILED` | Flow rejected the job, often a safety filter on the prompt or the dialogue. Rephrase, then ask before retrying. |
 | `GENERATION_TIMEOUT` | Check Flow's project grid before regenerating; the video may still arrive. |
 | `GOOGLE_LIMIT_REACHED` | Credits exhausted. Report it; do not retry. |
-| `download_error` in a completed result, or `DOWNLOAD_FAILED` | Call `flow_download_latest({ urls: video_urls })`. Never regenerate: the credits were already spent. |
+| `download_error` in a completed result, or `DOWNLOAD_FAILED` | Call `flow_download_latest({ urls: video_urls })`; a completed result also carries `project_url` to open it in Flow. Never regenerate: the credits were already spent. |
+| `JOB_IN_PROGRESS` | Another agent holds the Flow tab. Wait and retry; nothing was done. |
 
-Never call `flow_download_latest` without `urls`; the no-argument fallback
-clicks a UI control that is labelled in English while this account gets the
-Spanish UI.
+`flow_download_latest` without `urls` saves the newest finished media of the
+project the tab is in. Prefer passing `urls` when you have them.
 
-## Beyond generating
+## Characters, scenes, mentions and tools
 
-Reusable characters (`flow_create_character`, `flow_import_character`), scenes
-(`flow_create_scene`), the tools gallery (`flow_open_tools_gallery`) and Grid
-Architect (`flow_use_grid_architect`) are available when a request needs
-consistency across several outputs. Their UI automation predates Flow's
-2026-11 interface and has not been revalidated; verify the result.
+- **Characters** keep a face or a mascot consistent across outputs.
+  `flow_create_character` (name, description, `reference_images`) creates one
+  for free; `flow_import_character` does the same from a JSON file
+  (`name`, `description`, `image_path` or `reference_images`).
+  `flow_open_characters` lists them. Use one in a video with
+  `flow_generate_video({ use_character: "<name>" })`, which inserts a real
+  `@` mention. `flow_list_mention_options` lists every name you can mention.
+- **Scenes** are video timelines. `flow_create_scene` creates an empty, named
+  one for free; characters cannot be attached until it has clips, which you
+  generate with `flow_generate_video` (credits).
+- **Tools.** `flow_open_tools_gallery` lists your tools, templates and community
+  tools; `flow_use_tool` opens one by exact name and never runs it.
+- **Grid Architect** (`flow_use_grid_architect`) builds a consistent image grid
+  from a theme or a list of shots. Run it with `auto_confirm: false` first.
+  Flow only says this tool "may consume credits" and never shows a figure, so
+  ask the owner before running it with `auto_confirm: true`.
+- `flow_status` and `flow_account_check` confirm the session and the account.
