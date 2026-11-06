@@ -138,27 +138,28 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_create_character',
-    description: 'Create a new character in Google Flow Characters with name and description. By default (auto_confirm not false), fills the description and clicks the submit arrow to actually create the character, then renames "Untitled Character" to the given name.',
+    description: 'Create a character in the project through Flow\'s new character form (/project/<id>/character), whether or not the project already has characters. Uploads reference_images as ingredients and types the description into that form only, never into the main project prompt. With auto_confirm (default true) it submits the form only when Flow shows no credit cost (an image model such as Nano Banana and no credit estimate above 0), refusing with an error otherwise, then names the new character. auto_confirm=false fills the form and returns "ready_for_confirmation".',
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Character name.' },
-        description: { type: 'string', description: 'Character description/prompt.' },
-        reference_images: { type: 'array', items: { type: 'string' }, description: 'Paths to reference images for character design.' },
+        name: { type: 'string', description: 'Character name, set on the new character after it is created.' },
+        description: { type: 'string', description: 'Character description/prompt. Line breaks become spaces.' },
+        reference_images: { type: 'array', items: { type: 'string' }, description: 'Local image paths uploaded as ingredients of the character prompt. Missing files fail before Flow is touched.' },
         project_name: { type: 'string', description: 'Name for the project (will reuse existing project with same campaign, or create new).' },
         campaign: { type: 'string', description: 'Campaign identifier for project matching (e.g., "summer-2026", "new-collection").' },
-        auto_confirm: { type: 'boolean', description: 'If false, only fills the description and returns "ready_for_confirmation" without submitting (uses credits). Default true.', default: true },
+        auto_confirm: { type: 'boolean', description: 'true (default): submit when Flow shows no credit cost, refuse otherwise. false: fill the form and return "ready_for_confirmation" without creating anything.', default: true },
       },
       required: ['name', 'description'],
     },
   },
   {
     name: 'flow_import_character',
-    description: 'Import a character from a saved JSON file into Google Flow.',
+    description: 'Create a character from a JSON file ({"name", "description", "image_path" or "reference_images"}; image paths may be relative to the file) through the same form and cost rules as flow_create_character. A missing or invalid file fails with INVALID_PARAMS before Flow is touched.',
     inputSchema: {
       type: 'object',
       properties: {
-        file_path: { type: 'string', description: 'Path to character JSON file.' },
+        file_path: { type: 'string', description: 'Path to the character JSON file.' },
+        auto_confirm: { type: 'boolean', description: 'Same as flow_create_character: true (default) submits when free, false only fills the form.', default: true },
         project_name: { type: 'string', description: 'Name for the project (will reuse existing project with same campaign, or create new).' },
         campaign: { type: 'string', description: 'Campaign identifier for project matching (e.g., "summer-2026", "new-collection").' },
       },
@@ -167,7 +168,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_open_characters',
-    description: 'Open the Characters page for the current/target project and list existing characters.',
+    description: 'Open the project\'s characters (the sidebar Characters filter of the project grid) and return their names. A project with no characters opens Flow\'s new character form, reported as view "new_character_form" with an empty list. Fails instead of reporting "opened" when Flow shows a 404 or does not change view.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -178,7 +179,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_list_mention_options',
-    description: 'List the images and characters in the current project that can be referenced via "@name" in an image/video prompt (opens Flow\'s "@" reference popup and reads its options).',
+    description: 'List what can be referenced via "@name" in the project\'s prompt (images, characters, uploads…): types "@" in the main prompt, reads Flow\'s reference picker and closes it, leaving the prompt as it was. Returns references as {name, type, type_label} with clean names, plus a plain names list. Fails when the picker does not open.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -189,16 +190,16 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_create_scene',
-    description: 'Create a new scene in Google Flow Scenes with characters and prompt.',
+    description: 'Create an empty, named scene in the project (Flow\'s add menu > New scene; free). A Flow scene is a video timeline: until it has a clip its prompt box is read-only, so the prompt is only used as the scene name when no name is given, and characters cannot be attached (they are returned in characters_not_attached). Nothing is generated. To fill a scene, generate clips with flow_generate_video (use_character; costs video credits) and add them in Flow.',
     inputSchema: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'Scene description/prompt.' },
-        characters: { type: 'array', items: { type: 'string' }, description: 'Character names to include in the scene.' },
+        name: { type: 'string', description: 'Scene name. Defaults to the prompt, cut to 60 characters.' },
+        prompt: { type: 'string', description: 'What the scene is about; used as its name when no name is given. Not typed into Flow.' },
+        characters: { type: 'array', items: { type: 'string' }, description: 'Character names meant for the scene. Flow cannot attach them to an empty scene; they are reported back, not attached.' },
         project_name: { type: 'string', description: 'Name for the project (will reuse existing project with same campaign, or create new).' },
         campaign: { type: 'string', description: 'Campaign identifier for project matching (e.g., "summer-2026", "new-collection").' },
       },
-      required: ['prompt'],
     },
   },
   {

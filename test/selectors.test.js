@@ -10,6 +10,7 @@ import {
   ratioTabSelector,
   RATIO_TRIGGERS,
   LABEL_KEYS,
+  PROMPT_EDITOR_SELECTOR,
 } from '../src/browser/selectors.js';
 
 test('every label key resolves to something usable', () => {
@@ -135,6 +136,26 @@ test('every aspect ratio maps to a language-free Radix trigger', () => {
 
 test('an unknown ratio returns null so the caller can fall back', () => {
   assert.equal(ratioTabSelector('21:9'), null);
+});
+
+// ─── Ground truth read off the live es-419 DOM on 2026-11-06 ───────────────
+
+test('the prompt editor selector targets the ProseMirror box, not the gone Slate editor', () => {
+  assert.doesNotMatch(PROMPT_EDITOR_SELECTOR, /slate/i);
+  assert.match(PROMPT_EDITOR_SELECTOR, /flow-base-prompt-box/);
+  assert.match(PROMPT_EDITOR_SELECTOR, /div\[role="textbox"\]\[contenteditable="true"\]/);
+});
+
+test('new character and new scene anchor on their menu icons, never on "Crear"', () => {
+  // The audit saw aria "crear" match the sidebar "Crear colección" button.
+  assert.ok(iconNames('newCharacter').includes('account_circle'));
+  assert.ok(iconNames('newScene').includes('play_movies'));
+  for (const key of ['newCharacter', 'newScene']) {
+    assert.equal(matchesLabel('addCrear colección', key), false, key);
+    assert.doesNotMatch(selectorFor(key, { tags: ['button'] }), /"crear" i\]|"Crear"\)/, key);
+  }
+  assert.equal(matchesLabel('account_circleCrear un personaje', 'newCharacter'), true);
+  assert.equal(matchesLabel('play_moviesNueva escena', 'newScene'), true);
 });
 
 test('the old text filter could never have matched the real tab', () => {

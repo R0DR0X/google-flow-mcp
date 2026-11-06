@@ -83,16 +83,17 @@ export function ariaTerms(key) {
 }
 
 /**
- * The prompt / description box.
+ * The prompt / description editor.
  *
- * Flow builds it with Slate, not a textarea, and it carries NO placeholder and
- * NO aria-label — the prompt text ("¿Qué quieres crear?", "Describe tu
- * personaje…") is rendered as child content. So attribute matching finds
- * nothing and only the Slate marker identifies it, which happens to be the best
- * possible anchor: it is structural and therefore language-free.
+ * Flow builds it with ProseMirror inside its prompt box component, the same
+ * on the project grid, the character form and the scene editor (live es-419
+ * DOM, 2026-11-06). The anchor is structural and therefore language-free.
+ * contenteditable="true" leaves out the scene editor's box, which stays
+ * read-only until a clip is selected. Scope it with a parent component
+ * (e.g. `flow-character-prompt-box`) when a page could hold more than one.
  */
 export const PROMPT_EDITOR_SELECTOR =
-  '[data-slate-editor="true"][role="textbox"], [data-slate-editor="true"]';
+  'flow-base-prompt-box div[role="textbox"][contenteditable="true"]';
 
 /**
  * Aspect ratio → the Radix tab trigger id Flow renders for it.

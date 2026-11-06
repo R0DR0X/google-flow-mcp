@@ -1,44 +1,33 @@
-import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { takeScreenshot } from '../utils/screenshots.js';
-import { detectPageElements } from '../browser/safe-actions.js';
-import { ensureProjectInContext, extractProjectId, buildProjectUrl } from '../navigation/project-navigator.js';
+import { ensureProjectInContext } from '../navigation/project-navigator.js';
+import { listProjectCharacters } from '../characters/character-ui.js';
 
 /**
- * Open the Characters page for the current/target project.
- *
- * NOTE: "https://labs.google/fx/tools/flow/characters" (no project ID) is
- * NOT a valid page — Flow shows "There doesn't seem to be anything here."
- * The Characters page only exists scoped to a project:
- * "https://labs.google/fx/tools/flow/project/{projectId}/characters"
+ * flow_open_characters: open the project's characters (the sidebar
+ * "Personajes" filter of the project grid) and return their names. A project
+ * with no characters opens Flow's new character form instead, reported as
+ * view "new_character_form". A 404 or an unchanged page is an error.
  */
 export async function handleOpenCharacters(args = {}) {
   const page = getPage();
 
-  const project = await ensureProjectInContext(page, {
+  await ensureProjectInContext(page, {
     name: args.project_name,
     campaign: args.campaign,
   });
 
-  const projectId = extractProjectId(project.url);
-  if (!projectId) {
-    throw new Error(`Could not determine project ID from URL: ${project.url}`);
-  }
-
-  const charactersUrl = `${buildProjectUrl('https://labs.google/fx/tools/flow', projectId)}/characters`;
-  logger.info('Opening Characters page', { charactersUrl });
-
-  await page.goto(charactersUrl, { waitUntil: 'networkidle', timeout: 30000 });
-  await page.waitForTimeout(2000);
-
-  const elements = await detectPageElements();
-  const screenshot = await takeScreenshot(page, 'characters-page');
+  const { view, url, characters } = await listProjectCharacters(page);
 
   return {
     status: 'opened',
-    url: page.url(),
-    title: await page.title(),
-    elements,
-    screenshot,
+    view,
+    url,
+    characters,
+    count: characters.length,
+    message: view === 'new_character_form'
+      ? 'The project has no characters; Flow opened its new character form.'
+      : `The project has ${characters.length} character(s).`,
+    screenshot: await takeScreenshot(page, 'characters-view'),
   };
 }
