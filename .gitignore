@@ -17,3 +17,6 @@ scripts/test-mention-reference.mjs
 ui_ss/
 dist/
 downloads/
+
+# Cross-process Flow tab lock (runtime)
+locks/
