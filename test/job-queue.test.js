@@ -58,3 +58,24 @@ test('queue status does not report a stale job as active', async () => {
 
   assert.equal(queue.getStatus().hasActiveJob, false);
 });
+
+test('queue status returns recent job history, newest first, honoring history_limit', () => {
+  const queue = new JobQueue(60000);
+  for (const type of ['image_generation', 'video_generation', 'create_character']) {
+    const job = queue.createJob(type);
+    queue.startJob(job.id);
+    if (type === 'video_generation') queue.failJob(job.id, new Error('limit reached'));
+    else queue.completeJob(job.id, { status: 'success' });
+  }
+
+  const two = queue.getStatus(2);
+  assert.deepEqual(two.history.map((j) => j.type), ['create_character', 'video_generation']);
+  assert.equal(two.history[1].status, 'failed');
+  assert.equal(two.history[1].error, 'limit reached');
+  assert.equal(two.history[0].status, 'completed');
+  assert.ok(two.history[0].completedAt);
+  assert.equal(two.totalJobs, 3);
+
+  assert.equal(queue.getStatus().history.length, 3, 'default limit is 5');
+  assert.equal(queue.getStatus(0).history.length, 0);
+});

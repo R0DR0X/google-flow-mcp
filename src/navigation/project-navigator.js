@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger.js';
-import { getPage } from '../browser/connect.js';
+import { isFlowUrl } from '../browser/connect.js';
 import { get } from '../utils/config.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
@@ -28,6 +28,103 @@ export function buildProjectUrl(baseUrl, projectId) {
   return `${base}/project/${projectId}`;
 }
 
+/** Origin to build Flow URLs on: the tab's own when it is on flow.google.com. */
+function flowOrigin(currentUrl) {
+  try {
+    const { hostname, origin } = new URL(currentUrl);
+    if (hostname === 'flow.google.com') return origin;
+  } catch { /* not a URL: fall through */ }
+  return 'https://flow.google.com';
+}
+
+function projectUrlFor(currentUrl, projectId) {
+  return `${flowOrigin(currentUrl)}/project/${projectId}`;
+}
+
+function mostRecentlyUsed(entries) {
+  return entries.reduce((best, p) =>
+    (!best || Date.parse(p.last_used || 0) > Date.parse(best.last_used || 0) ? p : best), null);
+}
+
+/** The stored project for a campaign (case-insensitive, most recently used), or null. */
+export function findCampaignProject(projects, campaign) {
+  if (!campaign) return null;
+  const key = String(campaign).toLowerCase();
+  return mostRecentlyUsed(projects.filter((p) => p.campaign && p.campaign.toLowerCase() === key));
+}
+
+function findNamedProject(projects, name) {
+  if (!name) return null;
+  const key = String(name).toLowerCase();
+  return mostRecentlyUsed(projects.filter((p) => p.name && p.name.toLowerCase() === key));
+}
+
+/**
+ * Record a project in the registry, updating the entry for the same Flow
+ * project id if there is one, so a later MCP process can find it by campaign.
+ * Mutates and returns the entry; the caller saves the store.
+ */
+export function rememberProject(store, { url, name, campaign, now = new Date() }) {
+  const id = extractProjectId(url);
+  const stamp = now.toISOString();
+  let entry = id ? store.projects.find((p) => extractProjectId(p.url || '') === id) : null;
+  if (!entry) {
+    entry = {
+      id: `proj_${now.getTime()}`,
+      url,
+      name: name || `Project ${now.toLocaleDateString('en-US')}`,
+      created_at: stamp,
+      last_used: stamp,
+      tasks: [],
+    };
+    store.projects.push(entry);
+  }
+  if (name) entry.name = name;
+  if (campaign) entry.campaign = campaign;
+  entry.last_used = stamp;
+  return entry;
+}
+
+/**
+ * Decide which project a call works in. Pure: the caller performs it.
+ *
+ * - forceNew: create.
+ * - campaign: its stored project (reused in place if the tab is already in it,
+ *   opened otherwise), or a new project saved under that campaign. An unknown
+ *   campaign never adopts whatever project the tab happens to be in.
+ * - project_name without campaign: the stored project with that name, or new.
+ * - no hints: the project the tab is in; else this session's project; else new.
+ *
+ * rename is true only for a project matched from our registry whose stored
+ * name differs from the requested one, so another agent's project is never
+ * renamed just because the tab was in it.
+ *
+ * @returns {{ action: 'reuse-current'|'open'|'create', projectId?, url?, entry?, rename: boolean }}
+ */
+export function decideProjectAction({
+  currentUrl = '', campaign, name, forceNew = false, sessionProjectId = null, projects = [],
+}) {
+  const currentId = extractProjectId(currentUrl);
+  if (forceNew) return { action: 'create', rename: false };
+
+  if (campaign || name) {
+    const entry = campaign ? findCampaignProject(projects, campaign) : findNamedProject(projects, name);
+    if (!entry) return { action: 'create', rename: false };
+    const projectId = extractProjectId(entry.url || '');
+    const rename = !!name && String(name).toLowerCase() !== String(entry.name || '').toLowerCase();
+    if (projectId && projectId === currentId) {
+      return { action: 'reuse-current', projectId, entry, rename };
+    }
+    return { action: 'open', projectId, url: entry.url, entry, rename };
+  }
+
+  if (currentId) return { action: 'reuse-current', projectId: currentId, rename: false };
+  if (sessionProjectId) {
+    return { action: 'open', projectId: sessionProjectId, url: projectUrlFor(currentUrl, sessionProjectId), rename: false };
+  }
+  return { action: 'create', rename: false };
+}
+
 function loadProjects() {
   try {
     if (fs.existsSync(PROJECTS_FILE)) {
@@ -50,14 +147,7 @@ function saveProjects(data) {
  * Returns array of { name, url, fullText }.
  */
 export async function listExistingProjects(page) {
-  const flowUrl = get('flowUrl', 'https://labs.google/fx/tools/flow');
-
-  // Navigate to the main Flow page if we're not there, or if we're INSIDE a project
-  const currentUrl = page.url();
-  if (!currentUrl.includes(flowUrl) || currentUrl.includes('/project/')) {
-    await page.goto(flowUrl, { waitUntil: 'networkidle', timeout: 30000 });
-    await page.waitForTimeout(2000);
-  }
+  await goToFlowHome(page);
 
   logger.info('Scanning for existing projects...');
 
@@ -92,75 +182,98 @@ export async function listExistingProjects(page) {
   return projects;
 }
 
+// Where Flow puts focus when its project title is being edited:
+// <flow-editable-text><input class="editable-text-input"></flow-editable-text>.
+// The prompt editor (ProseMirror, role=textbox) and the header search input
+// must never receive the name, and Enter in the prompt editor submits a
+// generation, which in Video mode spends credits.
+export function isProjectTitleInput(info) {
+  if (!info || info.tag !== 'INPUT') return false;
+  if (info.contentEditable || info.role === 'textbox') return false;
+  if (info.type && info.type !== 'text') return false;
+  return !!info.inEditableText || /(^|\s)editable-text-input(\s|$)/.test(info.className || '');
+}
+
+async function focusedElementInfo(page) {
+  return page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return null;
+    return {
+      tag: el.tagName,
+      type: el.getAttribute('type'),
+      className: typeof el.className === 'string' ? el.className : '',
+      inEditableText: !!el.closest('flow-editable-text'),
+      contentEditable: el.isContentEditable,
+      role: el.getAttribute('role'),
+    };
+  });
+}
+
 /**
- * Rename the current project by clicking its title on the top-left of the page.
- * Google Flow shows the project name as a clickable heading — clicking it makes
- * it editable in-place (or opens a small rename input).
- *
- * Strategy A: click the title element directly → select-all → type new name → Enter
- * Strategy B: click the ⋮ more-options menu → click Rename → fill input → Enter
+ * Type the name into the focused project title input and commit it with Enter.
+ * Types nothing unless focus is verifiably on that input, and presses Enter
+ * only if it is still there after typing.
  */
-export async function renameCurrentProject(page, newName) {
-  if (!newName) return false;
-  logger.info('Renaming project...', { newName });
+export async function typeIntoFocusedTitle(page, newName) {
+  if (!isProjectTitleInput(await focusedElementInfo(page))) {
+    logger.warn('Rename skipped: focus is not on the project title input');
+    return false;
+  }
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type(newName, { delay: 30 });
+  if (!isProjectTitleInput(await focusedElementInfo(page))) {
+    logger.warn('Rename not committed: focus left the project title input while typing');
+    return false;
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(800);
+  return true;
+}
 
-  // --- Strategy A: ⋮ more-options menu (top-left header) → Rename ---
-  // The project header looks like: "← <project name>          ⋮  ... PRO avatar"
-  // The "⋮" (more_vert) button opens a menu with a "Rename" option.
-  try {
-    const moreMenuSelectors = [
-      selectorFor('moreOptions', { tags: ['button'] }),
-      '[class*="more-options"] button',
-      'button:has([data-icon="more_vert"])',
-    ];
+// Strategy A: the project's ⋮ menu → "Rename", which focuses the title input.
+async function renameViaMenu(page, newName) {
+  const moreMenuSelectors = [
+    selectorFor('moreOptions', { tags: ['button'] }),
+    '[class*="more-options"] button',
+    'button:has([data-icon="more_vert"])',
+  ];
 
-    let menuOpened = false;
-    for (const sel of moreMenuSelectors) {
-      const btn = page.locator(sel).first();
-      if (await btn.isVisible().catch(() => false)) {
-        await btn.click();
-        await page.waitForTimeout(500);
-        menuOpened = true;
-        logger.info('Opened project ⋮ menu', { selector: sel });
-        break;
-      }
+  let menuOpened = false;
+  for (const sel of moreMenuSelectors) {
+    const btn = page.locator(sel).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.click();
+      await page.waitForTimeout(500);
+      menuOpened = true;
+      logger.info('Opened project ⋮ menu', { selector: sel });
+      break;
     }
+  }
+  if (!menuOpened) return false;
 
-    if (menuOpened) {
-      const renameOption = page.locator(
-        selectorFor('rename', { tags: ['[role="menuitem"]', 'button', 'li'] })
-      ).first();
+  const renameOption = page.locator(
+    selectorFor('rename', { tags: ['[role="menuitem"]', 'button', 'li'] })
+  ).first();
+  if (!(await renameOption.isVisible().catch(() => false))) {
+    // Close the menu if "Rename" wasn't found in it
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    return false;
+  }
 
-      if (await renameOption.isVisible().catch(() => false)) {
-        await renameOption.click();
-        await page.waitForTimeout(500);
+  await renameOption.click();
+  await page.waitForTimeout(500);
+  if (await typeIntoFocusedTitle(page, newName)) {
+    logger.info('Project renamed via ⋮ menu', { newName });
+    return true;
+  }
+  return false;
+}
 
-        // After clicking Rename, either a dialog input appears, or the
-        // header title itself becomes an editable/focused field.
-        const input = page.locator(
-          'input:focus, [contenteditable]:focus, dialog input, input[type="text"]:visible'
-        ).first();
-
-        if (await input.isVisible().catch(() => false)) {
-          await page.keyboard.press('Control+a');
-          await page.keyboard.type(newName, { delay: 30 });
-          await page.keyboard.press('Enter');
-          await page.waitForTimeout(800);
-          logger.info('Project renamed via ⋮ menu', { newName });
-          return true;
-        }
-
-        await takeScreenshot(page, 'rename-no-input-after-menu');
-      } else {
-        // Close the menu if "Rename" wasn't found in it
-        await page.keyboard.press('Escape');
-        await page.waitForTimeout(300);
-      }
-    }
-  } catch { /* fall through to Strategy B */ }
-
-  // --- Strategy B: click the top-left project title directly (in-place edit) ---
+// Strategy B: click the project title itself to edit it in place.
+async function renameViaTitle(page, newName) {
   const titleSelectors = [
+    'flow-editable-text',
     'h1[contenteditable]',
     'h2[contenteditable]',
     '[data-testid*="project-title"]',
@@ -172,33 +285,48 @@ export async function renameCurrentProject(page, newName) {
   ];
 
   for (const sel of titleSelectors) {
-    try {
-      const el = page.locator(sel).first();
-      if (!(await el.isVisible().catch(() => false))) continue;
-
-      // Triple-click selects all existing text in the element
-      await el.click({ clickCount: 3 });
-      await page.waitForTimeout(500);
-
-      // Some UIs swap the heading for a focused <input> after click
-      const activeInput = page.locator('input:focus, [contenteditable]:focus').first();
-      const target = (await activeInput.isVisible().catch(() => false)) ? activeInput : el;
-      void target;
-
-      await page.keyboard.press('Control+a');
-      await page.waitForTimeout(100);
-      await page.keyboard.type(newName, { delay: 30 });
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(800);
-
+    const el = page.locator(sel).first();
+    if (!(await el.isVisible().catch(() => false))) continue;
+    await el.click();
+    await page.waitForTimeout(500);
+    if (await typeIntoFocusedTitle(page, newName)) {
       logger.info('Project renamed via title click', { newName, selector: sel });
       return true;
-    } catch { /* try next */ }
+    }
+  }
+  return false;
+}
+
+/**
+ * Rename the current project. Best effort: the name is typed only into a
+ * verified project title input, and any failure is logged and reported as
+ * false, never thrown, so a rename can never fail the tool that asked for it.
+ */
+export async function renameCurrentProject(page, newName) {
+  if (!newName) return false;
+  logger.info('Renaming project...', { newName });
+
+  try {
+    if (await renameViaMenu(page, newName)) return true;
+    if (await renameViaTitle(page, newName)) return true;
+  } catch (err) {
+    logger.warn('Project rename failed; continuing without it', { newName, error: err.message });
+    return false;
   }
 
-  await takeScreenshot(page, 'rename-project-failed');
-  logger.warn('Could not rename project — no matching ⋮ menu or title element found');
+  await takeScreenshot(page, 'rename-project-skipped');
+  logger.warn('Project rename skipped: the project title input could not be verified', { newName });
   return false;
+}
+
+async function goToFlowHome(page) {
+  const currentUrl = page.url();
+  if (isFlowUrl(currentUrl) && !currentUrl.includes('/project/')
+      && new URL(currentUrl).hostname === 'flow.google.com') {
+    return;
+  }
+  await page.goto(`${flowOrigin(currentUrl)}/`, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForTimeout(2000);
 }
 
 /**
@@ -206,15 +334,9 @@ export async function renameCurrentProject(page, newName) {
  * wait for the project page to load, store in local registry.
  * Returns { url, id, name }.
  */
-export async function createNewProject(page, name) {
-  const flowUrl = get('flowUrl', 'https://labs.google/fx/tools/flow');
-
+export async function createNewProject(page, name, campaign) {
   // Ensure we're on the main Flow page (not inside a project)
-  const currentUrl = page.url();
-  if (!currentUrl.includes(flowUrl) || currentUrl.includes('/project/')) {
-    await page.goto(flowUrl, { waitUntil: 'networkidle', timeout: 30000 });
-    await page.waitForTimeout(2000);
-  }
+  await goToFlowHome(page);
 
   logger.info('Creating new project...');
 
@@ -268,7 +390,7 @@ export async function createNewProject(page, name) {
         const link = links[0]; // newest project = first in order
         const href = link.getAttribute('href');
         if (href) {
-          window.location.href = href.startsWith('http') ? href : 'https://labs.google' + href;
+          window.location.href = href.startsWith('http') ? href : window.location.origin + href;
           return true;
         }
       }
@@ -301,111 +423,85 @@ export async function createNewProject(page, name) {
     await renameCurrentProject(page, name);
   }
 
-  // Store in local registry
+  // Store in local registry, with the campaign so later processes reopen it
   const store = loadProjects();
-  const entry = {
-    id: `proj_${Date.now()}`,
-    url: finalUrl,
-    name: name || `Project ${new Date().toLocaleDateString('en-US')}`,
-    created_at: new Date().toISOString(),
-    last_used: new Date().toISOString(),
-    tasks: [],
-  };
-  store.projects.push(entry);
+  const entry = rememberProject(store, { url: finalUrl, name, campaign });
   saveProjects(store);
 
   await takeScreenshot(page, 'new-project');
 
-  return { url: finalUrl, id: entry.id, name: entry.name };
+  return { url: finalUrl, id: entry.id, name: entry.name, campaign: entry.campaign };
 }
 
 /**
- * Ensure we are inside a project context.
- * Rules:
- * 1. If already in a project → reuse it
- * 2. If context.campaign matches a stored project → reopen that project
- * 3. If context.forceNew → always create new
- * 4. Otherwise → create new project
+ * Ensure we are inside the right project. See decideProjectAction for the
+ * rules; this performs its decision.
  *
  * context = { campaign, name, forceNew }
- * Returns { url, reused, id, name }
+ * Returns { url, reused, projectId, id?, name? }
  */
 export async function ensureProjectInContext(page, context = {}) {
-  const flowUrl = get('flowUrl', 'https://labs.google/fx/tools/flow');
-  const currentUrl = page.url();
+  const store = loadProjects();
+  const decision = decideProjectAction({
+    currentUrl: page.url(),
+    campaign: context.campaign,
+    name: context.name,
+    forceNew: context.forceNew,
+    sessionProjectId: _sessionProjectId,
+    projects: store.projects,
+  });
+  logger.info('Project context decision', {
+    action: decision.action, projectId: decision.projectId, campaign: context.campaign, name: context.name,
+  });
 
-  // If a name was requested and differs from what we last set for this
-  // session's project, (re)apply it via renameCurrentProject.
-  const maybeApplyName = async (id) => {
-    if (context.name && context.name !== _sessionProjectName) {
-      const renamed = await renameCurrentProject(page, context.name);
-      if (renamed) {
-        _sessionProjectName = context.name;
-        const store = loadProjects();
-        const entry = store.projects.find(p => extractProjectId(p.url) === id);
-        if (entry) {
-          entry.name = context.name;
-          saveProjects(store);
-        }
-      }
+  if (decision.action === 'open') {
+    try {
+      await page.goto(decision.url, { waitUntil: 'networkidle', timeout: 30000 });
+      await page.waitForTimeout(2000);
+    } catch (e) {
+      logger.warn('Could not open the project', { url: decision.url, error: e.message });
     }
-  };
-
-  // Already inside a project? Record its ID and reuse.
-  if (currentUrl.includes('/project/')) {
-    const id = extractProjectId(currentUrl);
-    if (id) _sessionProjectId = id;
-    logger.info('Already in a project — reusing', { url: currentUrl, projectId: id });
-    await maybeApplyName(id);
-    return { url: page.url(), reused: true, projectId: id };
-  }
-
-  if (!context.forceNew) {
-    // Reuse the session project by navigating directly to its URL via ID
-    if (_sessionProjectId) {
-      const targetUrl = buildProjectUrl(flowUrl, _sessionProjectId);
-      logger.info('Resuming session project by ID', { projectId: _sessionProjectId, url: targetUrl });
-      try {
-        await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 30000 });
-        await page.waitForTimeout(2000);
-        if (extractProjectId(page.url()) === _sessionProjectId) {
-          await maybeApplyName(_sessionProjectId);
-          return { url: page.url(), reused: true, projectId: _sessionProjectId };
-        }
-      } catch (e) {
-        logger.warn('Session project no longer reachable, will create new', { error: e.message });
-      }
+    if (extractProjectId(page.url()) !== decision.projectId) {
+      logger.warn('Project no longer reachable, creating a new one', { url: decision.url });
       _sessionProjectId = null;
       _sessionProjectName = null;
-    }
-
-    // Try campaign history
-    const store = loadProjects();
-    if (context.campaign) {
-      const match = store.projects.find(p =>
-        p.campaign && p.campaign.toLowerCase() === context.campaign.toLowerCase()
-      );
-      if (match) {
-        logger.info('Found matching project from history', {
-          campaign: context.campaign, name: match.name, url: match.url,
-        });
-        await page.goto(match.url, { waitUntil: 'networkidle', timeout: 30000 });
-        await page.waitForTimeout(2000);
-        match.last_used = new Date().toISOString();
-        saveProjects(store);
-        _sessionProjectId = extractProjectId(match.url);
-        _sessionProjectName = match.name;
-        await maybeApplyName(_sessionProjectId);
-        return { url: match.url, reused: true, id: match.id, name: match.name };
-      }
+      return createAndRemember(page, context);
     }
   }
 
-  // Create new project and record its ID + name
-  const result = await createNewProject(page, context.name);
+  if (decision.action === 'create') return createAndRemember(page, context);
+
+  _sessionProjectId = decision.projectId;
+  const entry = decision.entry;
+  if (entry) {
+    entry.last_used = new Date().toISOString();
+    if (_sessionProjectName === null) _sessionProjectName = entry.name;
+  }
+
+  if (decision.rename && context.name && context.name !== _sessionProjectName) {
+    if (await renameCurrentProject(page, context.name)) {
+      _sessionProjectName = context.name;
+      if (entry) entry.name = context.name;
+    }
+  }
+  if (entry) saveProjects(store);
+
+  logger.info(decision.action === 'open' ? 'Reopened project' : 'Already in the project — reusing', {
+    url: page.url(), projectId: decision.projectId,
+  });
+  return {
+    url: page.url(),
+    reused: true,
+    projectId: decision.projectId,
+    ...(entry ? { id: entry.id, name: entry.name } : {}),
+  };
+}
+
+async function createAndRemember(page, context) {
+  const result = await createNewProject(page, context.name, context.campaign);
   _sessionProjectId = extractProjectId(result.url);
   _sessionProjectName = result.name;
-  logger.info('New project created, session ID set', { projectId: _sessionProjectId });
+  logger.info('New project created, session ID set', { projectId: _sessionProjectId, campaign: context.campaign });
   return result;
 }
 
@@ -516,106 +612,4 @@ export async function getProjectContextInfo(page) {
     activeSection: section,
     projectId: inProject ? url.split('/project/')[1]?.split('/')[0] || url.split('/project/')[1] : null,
   };
-}
-
-/**
- * Switch the project's bottom toolbar from Video mode to Image mode.
- * 
- * The Flow UI has TWO levels:
- *   1. Content-type tabs: "Image" | "Video" | "Ingredients" (role="tab")
- *   2. Within Video tab: a dropdown for duration (6s) and ratio (x2)
- * 
- * We click the Image tab directly to switch to Image mode.
- * The Image tab has role="tab" and id ending in "-trigger-IMAGE".
- */
-export async function switchToImageMode(page) {
-  logger.info('Checking current generation mode...');
-
-  const currentImageTab = await page.evaluate(() => {
-    const imageTab = document.querySelector('button[role="tab"][id*="trigger-IMAGE"]');
-    if (imageTab) return imageTab.getAttribute('aria-selected');
-    const btn = Array.from(document.querySelectorAll('button'))
-      .find(b => b.textContent.includes('Image') && b.offsetParent !== null);
-    return btn ? btn.textContent.trim().substring(0, 20) : null;
-  }).catch(() => null);
-
-  if (currentImageTab === 'true') {
-    logger.info('Already in Image mode');
-    return true;
-  }
-
-  const imageTab = page.locator('button[role="tab"][id*="trigger-IMAGE"]').first();
-  if (await imageTab.isVisible().catch(() => false)) {
-    logger.info('Clicking Image tab to switch to Image mode');
-
-    const isDisabled = await imageTab.getAttribute('aria-disabled').catch(() => null);
-    if (isDisabled === 'true') {
-      logger.warn('Image tab is disabled');
-    } else {
-      await imageTab.click();
-      await page.waitForTimeout(2000);
-
-      const verifyImage = await page.evaluate(() => {
-        const tab = document.querySelector('button[role="tab"][id*="trigger-IMAGE"]');
-        return tab ? tab.getAttribute('aria-selected') : 'not-found';
-      }).catch(() => 'error');
-
-      if (verifyImage === 'true') {
-        logger.info('Successfully switched to Image mode');
-        return true;
-      }
-
-      logger.warn('First click did not switch, retrying...');
-      await imageTab.click();
-      await page.waitForTimeout(2000);
-
-      const verifyAgain = await page.evaluate(() => {
-        const tab = document.querySelector('button[role="tab"][id*="trigger-IMAGE"]');
-        return tab ? tab.getAttribute('aria-selected') : 'not-found';
-      }).catch(() => 'error');
-
-      if (verifyAgain === 'true') {
-        logger.info('Switched to Image mode on retry');
-        return true;
-      }
-    }
-  }
-
-  logger.info('Trying Video dropdown fallback...');
-  const videoButton = page.locator(selectorFor('video', { tags: ['button'] })).first();
-  if (await videoButton.isVisible().catch(() => false)) {
-    await videoButton.click();
-    await page.waitForTimeout(1500);
-
-    // [id*="trigger-IMAGE"] is the language-independent anchor and is tried
-    // alongside the localised menu text.
-    const imgOption = page.locator(
-      `${selectorFor('image', { tags: ['[role="menuitem"]'] })}, [id*="trigger-IMAGE"]`
-    ).first();
-    if (await imgOption.isVisible().catch(() => false)) {
-      await imgOption.click();
-      await page.waitForTimeout(1500);
-      logger.info('Switched to Image mode via dropdown');
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-
-      const vf = await page.evaluate(() => {
-        const t = document.querySelector('button[role="tab"][id*="trigger-IMAGE"]');
-        return t ? t.getAttribute('aria-selected') : null;
-      }).catch(() => null);
-
-      if (vf === 'true') {
-        return true;
-      }
-    }
-  }
-
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(500);
-  await takeScreenshot(page, 'switch-to-image-mode-failed');
-  throw new FlowError(ErrorCodes.UNKNOWN_UI_CHANGE,
-    'Could not switch to Image mode. The Video mode button was not found or ' +
-    'the Image option is missing. Generation cancelled to avoid an accidental ' +
-    'paid video generation. Please check the Google Flow UI manually.');
-
 }

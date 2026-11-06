@@ -6,79 +6,67 @@ import { getPage } from './connect.js';
 
 const EXPECTED_ACCOUNT = get('expectedAccount', 'your-email@gmail.com');
 
-export async function verifyAccount() {
-  const page = getPage();
-  const currentUrl = page.url();
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
-  logger.info('Verifying Google account on Flow', { expectedAccount: EXPECTED_ACCOUNT });
+/**
+ * Pick the signed-in email out of the page's accessible labels.
+ *
+ * Flow's account control is an empty link whose aria-label carries the email,
+ * e.g. "Cuenta de Google: Name (user@gmail.com), Membresía de Google", so its
+ * text content is useless. Labels that mention Google are preferred, in case
+ * some other control happens to show an address.
+ */
+export function extractAccountEmail(labels) {
+  const withEmail = labels.filter((label) => label && EMAIL.test(label));
+  const best = withEmail.find((label) => /google/i.test(label)) || withEmail[0];
+  return best ? best.match(EMAIL)[0] : null;
+}
 
+/** The email of the Google account signed in on the page, or null. */
+export async function readSignedInAccount(page) {
+  const labels = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[aria-label], [data-account-email]'))
+      .map((el) => el.getAttribute('data-account-email') || el.getAttribute('aria-label') || '')
+  );
+  return extractAccountEmail(labels);
+}
+
+/**
+ * Check the signed-in account against expectedAccount.
+ * - match: { verified: true, account, method: 'verified' }
+ * - another account: throws WRONG_GOOGLE_ACCOUNT
+ * - nothing readable: { verified: false, account: null, method: 'not_found' }
+ */
+export async function verifyAccount(page = getPage(), expected = EXPECTED_ACCOUNT) {
+  logger.info('Verifying Google account on Flow', { expectedAccount: expected });
+
+  let account;
   try {
-    // Check the page for account indicators
-    // Method 1: Look at Google account picker/chip
-    const accountChip = await page.$('[data-account-email], [aria-label*="gmail"], [data-test-id*="account"]');
-    if (accountChip) {
-      const text = await accountChip.textContent();
-      if (text && text.includes(EXPECTED_ACCOUNT)) {
-        logger.info('Account verified via UI chip', { account: EXPECTED_ACCOUNT });
-        return { verified: true, account: EXPECTED_ACCOUNT, method: 'ui-chip' };
-      }
-      if (text && text.includes('@gmail.com') && !text.includes(EXPECTED_ACCOUNT)) {
-        await takeScreenshot(page, 'wrong-account');
-        throw new FlowError(
-          ErrorCodes.WRONG_GOOGLE_ACCOUNT,
-          `Wrong Google account detected. Expected ${EXPECTED_ACCOUNT}, found account with: ${text.trim()}`
-        );
-      }
-    }
-
-    // Method 2: Check page title/header for account indicator
-    const title = await page.title();
-    if (title) {
-      logger.debug('Page title', { title });
-    }
-
-    // Method 3: Try to find Google account selector
-    const accountSelector = await page.$('[role="button"][aria-haspopup], .account-chooser, [jsname*="account"]');
-    if (accountSelector) {
-      const selText = await accountSelector.textContent();
-      logger.debug('Account selector found', { text: selText?.substring(0, 50) });
-    }
-
-    // Method 4: Read localStorage / session for account info
-    try {
-      const gaiaInfo = await page.evaluate(() => {
-        // Try to get account info from various sources
-        const gaia = window.__GAIA__ || window.gapi || null;
-        const flowData = document.getElementById('__NEXT_DATA__')?.textContent;
-        if (flowData) {
-          try {
-            const parsed = JSON.parse(flowData);
-            return parsed?.props?.pageProps?.user?.email || null;
-          } catch { return null; }
-        }
-        return null;
-      });
-      if (gaiaInfo) {
-        logger.debug('Account info from page context', { gaiaInfo });
-      }
-    } catch (e) {
-      // Cross-origin restrictions may prevent this
-      logger.debug('Could not read page internals for account', { error: e.message });
-    }
-
-    // If we reached here without detecting wrong account, assume it's correct
-    // (we can't always detect programmatically without Google API)
-    logger.info('Account verification passed (no wrong account detected)', {
-      account: EXPECTED_ACCOUNT,
-      currentUrl: currentUrl?.substring(0, 80),
-    });
-
-    return { verified: true, account: EXPECTED_ACCOUNT, method: 'assumed' };
+    account = await readSignedInAccount(page);
   } catch (err) {
-    if (err instanceof FlowError) throw err;
+    throw new FlowError(ErrorCodes.PLAYWRIGHT_ERROR, `Failed to verify account: ${err.message}`);
+  }
+
+  if (!account) {
+    logger.warn('No signed-in account visible on the page', { url: page.url().substring(0, 80) });
+    return {
+      verified: false,
+      account: null,
+      expectedAccount: expected,
+      method: 'not_found',
+      message: 'No signed-in Google account is visible on the current page. Open a Flow page and check again.',
+    };
+  }
+
+  if (account.toLowerCase() !== String(expected).toLowerCase()) {
+    await takeScreenshot(page, 'wrong-account');
     throw new FlowError(
-      ErrorCodes.PLAYWRIGHT_ERROR,
-      `Failed to verify account: ${err.message}`
+      ErrorCodes.WRONG_GOOGLE_ACCOUNT,
+      `Wrong Google account detected. Expected ${expected}, found ${account}.`,
+      { expectedAccount: expected, account }
     );
   }
+
+  logger.info('Account verified from the account control', { account });
+  return { verified: true, account, method: 'verified' };
 }

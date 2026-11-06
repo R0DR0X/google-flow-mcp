@@ -14,6 +14,28 @@ let context = null;
 let page = null;
 let isConnected = false;
 
+/** True for any page of Google Flow: flow.google.com (any path) or its labs.google entry URL. */
+export function isFlowUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.hostname === 'flow.google.com') return true;
+  return parsed.hostname === 'labs.google' && /^\/fx\/(?:[a-z-]+\/)?tools\/flow(?:\/|$)/.test(parsed.pathname);
+}
+
+/**
+ * The tab to drive in a shared Chrome: a Flow tab inside a project first, then
+ * any Flow tab. Null when no tab is on Flow. Every MCP process makes the same
+ * choice from the same tab list, so they all land on the same tab.
+ */
+export function pickFlowPage(pages) {
+  const flowPages = pages.filter((p) => isFlowUrl(p.url()));
+  return flowPages.find((p) => p.url().includes('/project/')) || flowPages[0] || null;
+}
+
 export async function connectToBrowser(options = {}) {
   if (isConnected && page) {
     logger.info('Already connected to browser');
@@ -37,7 +59,7 @@ export async function connectToBrowser(options = {}) {
     }
 
     const pages = context.pages();
-    page = pages.length > 0 ? pages[0] : await context.newPage();
+    page = pickFlowPage(pages) || pages[0] || await context.newPage();
     isConnected = true;
     logger.info('Browser connected successfully');
     return { browser, context, page };

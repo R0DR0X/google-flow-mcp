@@ -8,7 +8,7 @@ import {
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 import { logger } from './utils/logger.js';
-import { launchKiaraProfile, navigateToFlow } from './browser/launch-profile.js';
+import { launchKiaraProfile, navigateToFlow, attachToRunningChrome } from './browser/launch-profile.js';
 import { getPage, getBrowser, setBrowser, closeBrowser as closeBrowserConnection, isBrowserConnected } from './browser/connect.js';
 import { verifyAccount as checkAccount } from './browser/account-check.js';
 import { handleFlowOpen } from './tools/flow-open.js';
@@ -27,6 +27,7 @@ import { handleDiscoverUi } from './tools/discover-ui.js';
 import { handleListMentionOptions } from './tools/list-mentions.js';
 import { handleUseFlowTool } from './tools/use-flow-tool.js';
 import { jobQueue } from './queue/job-queue.js';
+import { withTabLock, toolNeedsTab, readTabLock } from './queue/tab-lock.js';
 import { takeScreenshot } from './utils/screenshots.js';
 import fs from 'fs';
 import path from 'path';
@@ -34,33 +35,33 @@ import path from 'path';
 const TOOL_DEFINITIONS = [
   {
     name: 'flow_connect',
-    description: 'Launch Chrome with the configured Google profile, connect CDP, navigate to Google Flow, and verify account.',
+    description: 'Attach to the shared Chrome over CDP (launching Chrome with the configured profile only if none is running) and verify the signed-in account. A tab already on Flow is used as is, even inside a project; Flow home is opened only when no tab is on Flow. Other tools connect on their own, so this is optional.',
     inputSchema: {
       type: 'object',
       properties: {
-        headless: { type: 'boolean', description: 'Launch in headless mode (not recommended, Google Flow needs visible browser).', default: false },
-        open_flow: { type: 'boolean', description: 'Auto-navigate to Google Flow after connection.', default: true },
+        headless: { type: 'boolean', description: 'Launch in headless mode when Chrome has to be started (not recommended, Google Flow needs visible browser).', default: false },
+        open_flow: { type: 'boolean', description: 'Open Flow home when the tab is not on Flow yet. A tab already on Flow is never navigated.', default: true },
       },
     },
   },
   {
     name: 'flow_disconnect',
-    description: 'Close the browser and clean up the MCP connection to Google Flow.',
+    description: 'Detach this MCP process from Chrome. The shared Chrome and its tabs stay open; nothing is navigated.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'flow_status',
-    description: 'Check current connection status: browser connected, Flow page loaded, account verified, job queue state.',
+    description: 'Report the connection: whether Chrome is attached (it attaches to a running Chrome but never launches one or navigates), the current tab URL, whether it is on Flow (flow.google.com), the signed-in account and whether it matches the expected one, and this process\'s job queue. Waits for the shared tab like any page tool.',
     inputSchema: {
       type: 'object',
       properties: {
-        full: { type: 'boolean', description: 'Return full status with screenshot.', default: false },
+        full: { type: 'boolean', description: 'Also save a screenshot of the current tab and return its path.', default: false },
       },
     },
   },
   {
     name: 'flow_account_check',
-    description: 'Verify the logged-in Google account matches the configured expected email (Default).',
+    description: 'Read the signed-in Google account from Flow\'s account control and compare it with the configured expectedAccount. Returns method "verified" only on a real match, "not_found" (verified false) when no account is visible, and fails with WRONG_GOOGLE_ACCOUNT on a different account.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -249,7 +250,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_queue_status',
-    description: 'Check the job queue: active job, pending queue, completed and failed job history.',
+    description: 'Check this MCP process\'s job queue (active job and recent completed/failed history) and who currently holds the shared Flow tab across all MCP processes (tabLock: tool, pid, age). Does not touch the browser.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -259,20 +260,10 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'flow_queue_reset',
-    description: 'Forcefully reset the job queue. Use this if a job is permanently stuck in "running" state and blocking other generations.',
+    description: 'Forcefully reset this MCP process\'s in-memory job queue, for a job stuck in "running". It does not touch the browser and cannot clear another process\'s jobs or its hold on the shared tab (that lock frees itself when its holder exits or goes stale).',
     inputSchema: { type: 'object', properties: {} },
   },
 ];
-
-// Tools that must observe the real connection state instead of establishing it:
-// connect owns the handshake, disconnect tears it down, and status/queue exist
-// precisely to report whether a browser is attached.
-const NO_AUTOCONNECT = new Set([
-  'flow_connect',
-  'flow_disconnect',
-  'flow_status',
-  'flow_queue_status',
-]);
 
 /**
  * Attach to Chrome when a tool needs a page and none is live.
@@ -291,13 +282,44 @@ async function ensureBrowserConnected() {
   await navigateToFlow(getPage());
 }
 
+/**
+ * Attach to an already running Chrome for flow_status, which must report the
+ * state, not create it: it never launches Chrome and never navigates.
+ */
+async function attachIfChromeRunning() {
+  if (isBrowserConnected()) return;
+  try {
+    await attachToRunningChrome();
+  } catch (err) {
+    logger.info('No running Chrome to attach to', { error: err.message });
+  }
+}
+
+function tabLockSummary() {
+  const holder = readTabLock();
+  if (!holder) return null;
+  return { tool: holder.tool, pid: holder.pid, startedAt: holder.startedAt, ageMs: holder.ageMs };
+}
+
 async function handleToolCall(name, args) {
   logger.info('Tool called', { tool: name, args: args ? JSON.stringify(args).substring(0, 200) : 'none' });
 
-  if (!NO_AUTOCONNECT.has(name)) {
-    await ensureBrowserConnected();
-  }
+  // Pure tools never connect, navigate or wait for the tab.
+  if (!toolNeedsTab(name)) return runTool(name, args);
 
+  // Every other tool drives the one Chrome tab that all MCP processes share,
+  // so it holds the cross-process tab lock for its whole run.
+  return withTabLock(name, async () => {
+    if (name === 'flow_status') {
+      await attachIfChromeRunning();
+    } else if (name !== 'flow_connect') {
+      await ensureBrowserConnected();
+    }
+    return runTool(name, args);
+  });
+}
+
+async function runTool(name, args) {
   switch (name) {
     case 'flow_connect': {
       const result = await launchKiaraProfile(args?.headless || false);
@@ -326,7 +348,7 @@ async function handleToolCall(name, args) {
             + '  3. Complete the Google sign-in (one time)\n'
             + '  4. Retry this MCP tool in headless mode',
           browserType: 'Chrome Default',
-          account: accountCheck?.account || 'verified-account',
+          account: accountCheck?.account || null,
           url: page.url().substring(0, 100),
           accountVerified: accountCheck,
         }, null, 2) }] };
@@ -334,7 +356,7 @@ async function handleToolCall(name, args) {
       return { content: [{ type: 'text', text: JSON.stringify({
         status: 'connected',
         browserType: 'Chrome Default',
-        account: accountCheck?.account || 'verified-account',
+        account: accountCheck?.account || null,
         url: page.url(),
         accountVerified: accountCheck,
       }, null, 2) }] };
@@ -346,7 +368,7 @@ async function handleToolCall(name, args) {
     }
 
     case 'flow_status': {
-      const status = await handleFlowStatus();
+      const status = await handleFlowStatus(args || {});
       return { content: [{ type: 'text', text: JSON.stringify(status, null, 2) }] };
     }
 
@@ -429,7 +451,8 @@ async function handleToolCall(name, args) {
     }
 
     case 'flow_queue_status': {
-      return { content: [{ type: 'text', text: JSON.stringify(jobQueue.getStatus(args?.history_limit), null, 2) }] };
+      const status = { ...jobQueue.getStatus(args?.history_limit ?? 5), tabLock: tabLockSummary() };
+      return { content: [{ type: 'text', text: JSON.stringify(status, null, 2) }] };
     }
 
     case 'flow_queue_reset': {
@@ -464,6 +487,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         error: true,
         message,
         code: isBlocking ? 'BLOCKING' : 'ERROR',
+        ...(error.code ? { errorCode: error.code } : {}),
+        ...(error.details && Object.keys(error.details).length ? { details: error.details } : {}),
         needsManualIntervention: isBlocking,
       }, null, 2) }],
       isError: true,

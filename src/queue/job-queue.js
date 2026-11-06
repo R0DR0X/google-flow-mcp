@@ -180,9 +180,22 @@ export class JobQueue {
     logger.info('Job queue has been forcibly reset.');
   }
 
-  getStatus() {
+  /**
+   * @param {number} historyLimit - how many finished jobs to list, newest first.
+   */
+  getStatus(historyLimit = 5) {
     // So flow_queue_status never reports a zombie as an active job.
     this.reapStaleJob();
+    const limit = Number.isFinite(Number(historyLimit)) ? Math.max(0, Math.floor(Number(historyLimit))) : 5;
+    const finished = [...this.jobs.values()].filter((job) => job !== this.currentJob);
+    const history = finished.reverse().slice(0, limit).map((job) => ({
+      id: job.id,
+      type: job.type,
+      status: job.status,
+      createdAt: job.createdAt,
+      completedAt: job.completedAt,
+      error: job.error?.message || null,
+    }));
     return {
       hasActiveJob: this.currentJob?.status === 'running' || this.currentJob?.status === 'queued',
       currentJob: this.currentJob ? {
@@ -193,6 +206,7 @@ export class JobQueue {
         createdAt: this.currentJob.createdAt,
       } : null,
       totalJobs: this.jobs.size,
+      history,
     };
   }
 

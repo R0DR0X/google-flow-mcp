@@ -1,6 +1,6 @@
 {
   "flowHome": ".",
-  "flowUrl": "https://labs.google/fx/tools/flow",
+  "flowUrl": "https://flow.google.com/",
   "expectedAccount": "your_email@example.com",
   "chromeProfile": "Default",
   "chromeUserDataDir": "C:/Users/<username>/AppData/Local/Google/Chrome/User Data",
@@ -9,6 +9,9 @@
   "chromeExecutable_notes": "Only required if Chrome is installed in a custom location. macOS: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', Linux: '/opt/google/chrome/chrome'",
   "cdpPort": 9222,
   "jobTimeoutMs": 600000,
+  "tabLockWaitMs": 20000,
+  "tabLockStaleMarginMs": 60000,
+  "tabLock_notes": "Every MCP process sharing this Chrome serialises page-driving tool calls through locks/flow-tab.lock under flowHome. A call waits up to tabLockWaitMs for the tab, then fails with JOB_IN_PROGRESS naming the holder. A lock whose process is dead, or older than jobTimeoutMs + tabLockStaleMarginMs, is taken over.",
   "actionDelayMs": 800,
   "generationPollIntervalMs": 5000,
   "maxPollAttempts": 120,
