@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { ensurePrivateDir } from './private-files.js';
 
 let logStream;
 export const DEFAULT_LOG_DIR = path.resolve(import.meta.dirname, '../../logs');
@@ -22,7 +23,9 @@ function getLogStream() {
     const dir = resolveLogDir();
     if (dir) {
       // Lines hold prompts and the account's email: owner-only.
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      // A directory the user chose keeps the mode the user gave it.
+      if (dir === DEFAULT_LOG_DIR) ensurePrivateDir(dir);
+      else fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const logFile = path.join(dir, `flow-${new Date().toISOString().slice(0, 10)}.log`);
       logStream = fs.createWriteStream(logFile, { flags: 'a', mode: 0o600 });
     } else {

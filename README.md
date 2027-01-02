@@ -45,7 +45,7 @@ sharing involved.
 
 ```bash
 git clone https://github.com/R0DR0X/google-flow-mcp.git
-cd Google-Flow_MCP
+cd google-flow-mcp
 npm install
 ```
 
@@ -229,15 +229,17 @@ that means before you run it:
   to the account you use for Flow, and never expose the port to a network.
 - **URLs are limited to Flow.** `flow_discover_ui` opens only Google Flow pages
   and `flow_download_latest` requests only the hosts Flow serves media from,
-  over https.
+  over https, and follows redirects only within Google.
 - **Only images are uploaded.** Reference images are checked by content, so a
   path to any other kind of file is refused.
 - **Local data stays private.** `logs/`, `screenshots-debug/` and `outputs/`
-  hold prompts, account emails and results. They are created owner-only and are
+  hold prompts, account emails and results. They are kept owner-only and are
   gitignored, as is `config/flow.config.json`. Do not publish them.
 - When the server has to launch Chrome itself, it copies the profile, session
   cookies included, to an owner-only temporary directory. `flow_disconnect`
-  deletes it.
+  deletes it. If the server is stopped without `flow_disconnect`, that Chrome
+  keeps running: close it and delete `chrome-kiara-cdp-*` from your temporary
+  directory.
 
 ---
 

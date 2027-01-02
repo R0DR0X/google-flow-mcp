@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger.js';
+import { writePrivateFile } from '../utils/private-files.js';
 import { isFlowUrl } from '../browser/connect.js';
 import { get } from '../utils/config.js';
 import { takeScreenshot } from '../utils/screenshots.js';
@@ -139,7 +140,7 @@ function loadProjects() {
 function saveProjects(data) {
   const dir = path.dirname(PROJECTS_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(PROJECTS_FILE, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writePrivateFile(PROJECTS_FILE, JSON.stringify(data, null, 2));
 }
 
 /**

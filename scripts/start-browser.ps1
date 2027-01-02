@@ -42,7 +42,7 @@ if (Test-Path $ConfigPath) {
         if ($cfg.chromeExecutable)  { $ChromePath  = $cfg.chromeExecutable }
         if ($cfg.chromeUserDataDir) { $UserDataDir = $cfg.chromeUserDataDir }
         if ($cfg.chromeProfile)     { $Profile     = $cfg.chromeProfile }
-        if ($cfg.cdpPort)           { $CdpPort     = $cfg.cdpPort }
+        if ($cfg.cdpPort)           { $CdpPort     = [int]$cfg.cdpPort }
     } catch {
         Write-Warn "Could not parse $ConfigPath - using defaults. ($($_.Exception.Message))"
     }

@@ -6,6 +6,8 @@ chrome-profile-kiara/
 screenshot*.png
 config/flow.config.json
 config/flow.projects.json
+config/*.bak*
+config/*.backup*
 .env
 .env.*
 *.pem

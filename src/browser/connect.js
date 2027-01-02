@@ -127,6 +127,16 @@ export function createTempProfileDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-kiara-cdp-'));
 }
 
+/** Stop a Chrome we launched and wait for it to exit, so it no longer writes its profile. */
+async function stopChrome(child) {
+  const running = () => child && child.pid && child.exitCode === null && child.signalCode === null;
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    if (!running()) return;
+    child.kill(signal);
+    for (let i = 0; i < 30 && running(); i += 1) await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 /**
  * Launch Chrome DIRECTLY (not via Playwright) to avoid automation detection
  * (navigator.webdriver=false). Creates temp user-data-dir with Default cookies,
@@ -187,6 +197,10 @@ export async function launchChromeDirect(options = {}) {
     logger.info('Launching Chrome directly', { chromePath, cdpPort, headless });
 
     chromeProcess = spawn(chromePath, args, { stdio: 'ignore', detached: true });
+    // Without a listener, a spawn error would crash the whole server.
+    let launchError = null;
+    chromeProcess.once('error', (err) => { launchError = err.message; });
+    chromeProcess.once('exit', (code) => { if (code) launchError = `it exited with code ${code}`; });
     chromeProcess.unref();
     global.__chromeProcess = chromeProcess;
 
@@ -199,6 +213,9 @@ export async function launchChromeDirect(options = {}) {
       } catch { }
       await new Promise(r => setTimeout(r, 1000));
       attempts++;
+      if (launchError) {
+        throw new FlowError(ErrorCodes.PLAYWRIGHT_ERROR, `Chrome could not be started from ${chromePath}: ${launchError}`);
+      }
     }
     if (attempts >= 20) {
       throw new FlowError(ErrorCodes.PLAYWRIGHT_ERROR, 'Chrome CDP failed to start in time');
@@ -214,14 +231,18 @@ export async function launchChromeDirect(options = {}) {
     return { browser, context, page };
   } catch (err) {
     // Never leave a copy of the session cookies, or its Chrome, behind.
-    if (chromeProcess) chromeProcess.kill();
+    await stopChrome(chromeProcess);
     global.__chromeProcess = null;
     global.__chromeTempDir = null;
     browser = null;
     context = null;
     page = null;
     isConnected = false;
-    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (cleanupErr) {
+      logger.error('Could not delete the copied Chrome profile; delete it by hand, it holds session cookies', { tempDir, error: cleanupErr.message });
+    }
     throw err;
   }
 }

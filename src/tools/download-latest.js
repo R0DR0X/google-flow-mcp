@@ -4,7 +4,7 @@ import { getPage, getContext } from '../browser/connect.js';
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
-import { assertFlowMediaUrl } from '../utils/safe-urls.js';
+import { assertFlowMediaUrl, resolveMediaRedirect } from '../utils/safe-urls.js';
 import { getFlowHome } from '../utils/config.js';
 import { extractProjectId } from '../navigation/project-navigator.js';
 import { fullSizeImageUrl } from '../image/image-params.js';
@@ -28,16 +28,22 @@ const OUTPUT_DIR = path.join(getFlowHome() || process.cwd(), 'downloads');
  * Reading the URLs the generator already returned removes the UI — and
  * therefore the language — from the path entirely.
  */
-async function fetchMedia(context, url) {
+async function fetchMedia(context, mediaUrl) {
+  let url = assertFlowMediaUrl(mediaUrl);
   // context.request, not page.evaluate + fetch: these media URLs redirect to a
   // separate storage host, so an in-page fetch is a cross-origin request and
   // dies on CORS. Playwright's request client shares the context's cookie jar
   // but is not bound by the page's same-origin policy.
-  const res = await context.request.get(url, { timeout: 60000 });
+  // Redirects are followed here so that every hop is checked before it is sent.
+  let res = await context.request.get(url, { timeout: 60000, maxRedirects: 0 });
+  for (let hops = 0; hops < MAX_REDIRECTS && REDIRECT_STATUS.has(res.status()) && res.headers().location; hops += 1) {
+    url = resolveMediaRedirect(res.headers().location, url);
+    res = await context.request.get(url, { timeout: 60000, maxRedirects: 0 });
+  }
   if (!res.ok()) return { ok: false, status: res.status() };
   const contentType = res.headers()['content-type'] || '';
   // A sign-in page or an API answer is not media, even with status 200.
-  if (contentType && !/^(?:image|video)\/|^application\/octet-stream\b/i.test(contentType)) {
+  if (contentType && !/^(?:image|video)\/|^(?:application|binary)\/octet-stream\b/i.test(contentType)) {
     return { ok: false, status: `unexpected content type ${contentType}` };
   }
   return {
@@ -46,6 +52,9 @@ async function fetchMedia(context, url) {
     body: await res.body(),
   };
 }
+
+const MAX_REDIRECTS = 10;
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 function extensionFor(contentType) {
   if (contentType.includes('png')) return '.png';
@@ -133,9 +142,7 @@ export async function handleDownloadLatest(args = {}) {
 
     // A grid thumbnail URL (an older result, or one copied off the page)
     // still saves the full-size original.
-    // All are checked before the first request, which carries session cookies.
     urls = urls.map(fullSizeImageUrl);
-    urls.forEach(assertFlowMediaUrl);
     logger.info('Downloading media by URL', { count: urls.length });
     const context = getContext();
     if (!context) {
@@ -145,7 +152,14 @@ export async function handleDownloadLatest(args = {}) {
     const files = [];
     const failed = [];
     for (const url of urls) {
-      const result = await fetchMedia(context, url);
+      let result;
+      try {
+        result = await fetchMedia(context, url);
+      } catch (err) {
+        // A refused URL is reported; the others may be videos already paid for.
+        if (err.code !== ErrorCodes.INVALID_PARAMS) throw err;
+        result = { ok: false, status: err.message };
+      }
       if (!result || !result.ok) {
         failed.push({ url, status: result ? result.status : 'no response' });
         continue;

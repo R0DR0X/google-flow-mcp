@@ -32,7 +32,7 @@ $CdpPort = 9222
 if (Test-Path $ConfigPath) {
     try {
         $cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
-        if ($cfg.cdpPort) { $CdpPort = $cfg.cdpPort }
+        if ($cfg.cdpPort) { $CdpPort = [int]$cfg.cdpPort }
     } catch { }
 }
 

@@ -104,7 +104,7 @@ if ($Gemini) {
         if ($check -match "Google-Flow") {
             Write-Warn 'Google-Flow MCP already registered in Gemini CLI. Skipping.'
         } else {
-            gemini mcp add Google-Flow "node `"$ServerEntry`""
+            gemini mcp add Google-Flow node $ServerEntry
             Write-Log 'Google-Flow MCP registered in Gemini CLI.'
             $successCount++
         }

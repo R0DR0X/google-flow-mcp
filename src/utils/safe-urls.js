@@ -37,6 +37,19 @@ export function assertFlowPageUrl(url) {
   return url;
 }
 
+// Where Flow's own media URLs may redirect: Google's hosts, nothing else.
+const GOOGLE_HOST = /(?:^|\.)(?:google\.com|google|googleapis\.com|googleusercontent\.com|googlevideo\.com)$/;
+
+/** Resolve a redirect answered by `from`, refusing one that leaves Google. */
+export function resolveMediaRedirect(location, from) {
+  const target = URL.canParse(location, from) ? new URL(location, from).href : null;
+  const parsed = target && parseHttps(target);
+  if (!parsed || !GOOGLE_HOST.test(parsed.hostname)) {
+    throw refuse(target || location, 'Flow redirected the download outside Google.');
+  }
+  return target;
+}
+
 export function assertFlowMediaUrl(url) {
   const parsed = parseHttps(url);
   if (!parsed || !(MEDIA_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith('.googleusercontent.com'))) {

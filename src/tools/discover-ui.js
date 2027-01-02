@@ -2,6 +2,7 @@ import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { assertFlowPageUrl } from '../utils/safe-urls.js';
+import { writePrivateFile } from '../utils/private-files.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import fs from 'fs';
@@ -90,7 +91,7 @@ export function saveDiscovered(pageKey, entry, file = DISCOVERED_SELECTORS_PATH)
   map.pages[pageKey] = entry;
   map._lastUpdated = new Date().toISOString();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(map, null, 2));
+  writePrivateFile(file, JSON.stringify(map, null, 2));
   logger.info('Discovered selectors saved', { file, page: pageKey });
 }
 

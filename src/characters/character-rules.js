@@ -72,8 +72,9 @@ export function loadCharacterFile(filePath) {
   let data;
   try {
     data = JSON.parse(fs.readFileSync(resolved, 'utf-8'));
-  } catch (err) {
-    throw invalid(`Character file is not valid JSON: ${err.message}`, { file_path: resolved });
+  } catch {
+    // The parser's message quotes the file, which may not be a character at all.
+    throw invalid('Character file is not valid JSON.', { file_path: resolved });
   }
   return validateCharacterJson(data, { baseDir: path.dirname(resolved), exists: (p) => fs.existsSync(p) });
 }

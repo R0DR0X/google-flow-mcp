@@ -11,8 +11,8 @@ import { handleGenerateVideo } from '../src/tools/generate-video.js';
 import { handleCreateCharacter } from '../src/tools/create-character.js';
 import { handleUseGridArchitect } from '../src/tools/grid-architect.js';
 import { screenshotFilename } from '../src/utils/screenshots.js';
-import { createTempProfileDir } from '../src/browser/connect.js';
-import { setPage, setContext } from '../src/browser/connect.js';
+import { loadCharacterFile } from '../src/characters/character-rules.js';
+import { createTempProfileDir, setPage, setContext } from '../src/browser/connect.js';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-security-'));
@@ -39,13 +39,14 @@ function recordingContext(respond = () => ({ status: 404 })) {
   return {
     requested,
     request: {
-      get: async (u) => {
+      get: async (u, options) => {
         requested.push(u);
+        assert.equal(options.maxRedirects, 0, 'redirects are followed by us, one checked hop at a time');
         const r = respond(u);
         return {
           ok: () => r.status === 200,
           status: () => r.status,
-          headers: () => ({ 'content-type': r.type || '' }),
+          headers: () => ({ 'content-type': r.type || '', ...(r.location ? { location: r.location } : {}) }),
           body: async () => Buffer.from('x'),
         };
       },
@@ -73,8 +74,8 @@ for (const url of [
     const context = recordingContext();
     setContext(context);
     await assert.rejects(
-      handleDownloadLatest({ urls: ['https://flow-content.google/image/ok', url] }),
-      (err) => err.code === 'INVALID_PARAMS',
+      handleDownloadLatest({ urls: [url] }),
+      (err) => err.code === 'DOWNLOAD_FAILED' && /only https media URLs served by Google Flow/.test(err.message),
     );
     assert.deepEqual(context.requested, []);
   });
@@ -102,6 +103,42 @@ test('download does not save a web page or JSON answered in place of media', asy
     handleDownloadLatest({ urls: ['https://flow-content.google/image/u'] }),
     (err) => err.code === 'DOWNLOAD_FAILED' && /text\/html/.test(err.message),
   );
+});
+
+test('one refused URL does not stop the others, which may be paid videos', async () => {
+  setPage(recordingPage());
+  const context = recordingContext();
+  setContext(context);
+  const good = 'https://flow-content.google/video/paid';
+  await assert.rejects(handleDownloadLatest({ urls: ['https://evil.example/x', good] }), /None of the 2/);
+  assert.deepEqual(context.requested, [good]);
+});
+
+test('a redirect is followed within Google and refused anywhere else', async () => {
+  const start = 'https://labs.google/fx/api/trpc/media.getMediaUrlRedirect?name=u';
+  for (const [location, next] of [
+    ['https://storage.googleapis.com/b/v.mp4', 'https://storage.googleapis.com/b/v.mp4'],
+    ['https://r1---sn.googlevideo.com/v', 'https://r1---sn.googlevideo.com/v'],
+    ['/fx/other', 'https://labs.google/fx/other'],
+    ['http://127.0.0.1:9222/json', null],
+    ['https://evil.example/x', null],
+    ['https://notgoogle.com/x', null],
+  ]) {
+    setPage(recordingPage());
+    const context = recordingContext((u) => (u === start ? { status: 302, location } : { status: 404 }));
+    setContext(context);
+    await assert.rejects(handleDownloadLatest({ urls: [start] }), (err) => err.code === 'DOWNLOAD_FAILED');
+    assert.deepEqual(context.requested, next ? [start, next] : [start], location);
+  }
+});
+
+test('a redirect loop ends', async () => {
+  setPage(recordingPage());
+  const url = 'https://flow.google.com/asb/loop';
+  const context = recordingContext(() => ({ status: 302, location: url }));
+  setContext(context);
+  await assert.rejects(handleDownloadLatest({ urls: [url] }), (err) => err.code === 'DOWNLOAD_FAILED');
+  assert.ok(context.requested.length <= 11);
 });
 
 // ─── flow_discover_ui: url opens Flow pages only ───────────────────────────
@@ -177,6 +214,17 @@ test('the image formats Flow takes are recognised by content', async () => {
   assert.equal(isImageFile(path.join(scratch, 'missing.png')), false);
 });
 
+test('importing a file that is not JSON never repeats its content', () => {
+  const file = path.join(scratch, 'token.txt');
+  fs.writeFileSync(file, 'SECRET_TOKEN=abc');
+  assert.throws(() => loadCharacterFile(file), (err) => {
+    assert.equal(err.code, 'INVALID_PARAMS');
+    assert.match(err.message, /not valid JSON/);
+    assert.doesNotMatch(JSON.stringify([err.message, err.details]), /SECRET/);
+    return true;
+  });
+});
+
 // ─── private files ─────────────────────────────────────────────────────────
 
 const posix = { skip: process.platform === 'win32' };
@@ -191,6 +239,58 @@ test('the copied Chrome profile lives in an unpredictable, owner-only directory'
     fs.rmSync(a, { recursive: true, force: true });
     fs.rmSync(b, { recursive: true, force: true });
   }
+});
+
+/** Launch `chrome` as the browser in a child process with its own TMPDIR; what is left there, and the outcome. */
+function failedLaunch(name, chrome, timeout) {
+  const tmp = path.join(scratch, name);
+  const profile = path.join(scratch, `${name}-profile`, 'Default');
+  fs.mkdirSync(tmp);
+  fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(path.join(profile, 'Cookies'), 'session');
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import net from 'net';
+    const srv = net.createServer().listen(0, '127.0.0.1');
+    await new Promise((r) => srv.once('listening', r));
+    const cdpPort = srv.address().port;
+    await new Promise((r) => srv.close(r));
+    const { launchChromeDirect } = await import(${JSON.stringify(path.join(REPO, 'src/browser/connect.js'))});
+    try { await launchChromeDirect({ chromePath: ${JSON.stringify(chrome)}, cdpPort, profileSource: ${JSON.stringify(profile)} }); }
+    catch (err) { console.log(err.code + '|' + err.message); }
+  `], { env: { ...process.env, TMPDIR: tmp }, encoding: 'utf-8', timeout });
+  return { run, left: fs.readdirSync(tmp).filter((f) => f.startsWith('chrome-kiara-cdp-')) };
+}
+
+test('a Chrome that cannot be executed is an error, not a crash, and leaves no cookies', posix, () => {
+  const chrome = path.join(scratch, 'noexec');
+  fs.writeFileSync(chrome, 'x', { mode: 0o600 });
+  const { run, left } = failedLaunch('noexec-tmp', chrome, 15000);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^PLAYWRIGHT_ERROR\|.*could not be started/);
+  assert.deepEqual(left, []);
+});
+
+test('a Chrome that exits at once fails promptly and leaves no cookies', posix, () => {
+  const chrome = path.join(scratch, 'exits');
+  fs.writeFileSync(chrome, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+  const { run, left } = failedLaunch('exits-tmp', chrome, 40000);
+  assert.match(run.stdout, /^PLAYWRIGHT_ERROR\|/);
+  assert.deepEqual(left, []);
+});
+
+test('directories and files from an earlier version become owner-only', posix, async () => {
+  const { ensurePrivateDir, writePrivateFile } = await import('../src/utils/private-files.js');
+  const dir = path.join(scratch, 'old');
+  fs.mkdirSync(dir);
+  fs.chmodSync(dir, 0o775);
+  const file = path.join(dir, 'f.json');
+  fs.writeFileSync(file, 'old');
+  fs.chmodSync(file, 0o664);
+  ensurePrivateDir(dir);
+  writePrivateFile(file, 'new');
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(file, 'utf-8'), 'new');
 });
 
 test('logs, which hold prompts and the account, are readable by the owner only', posix, () => {

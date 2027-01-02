@@ -2,13 +2,12 @@ import path from 'path';
 import fs from 'fs';
 import { getFlowHome } from './config.js';
 import { logger } from './logger.js';
+import { ensurePrivateDir } from './private-files.js';
 
 const SCREENSHOT_DIR = path.join(getFlowHome(), 'screenshots-debug');
 
 function ensureDir() {
-  if (!fs.existsSync(SCREENSHOT_DIR)) {
-    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
-  }
+  ensurePrivateDir(SCREENSHOT_DIR);
 }
 
 /** File name for a screenshot; `name` may come from a tool call, so it can never hold a path. */

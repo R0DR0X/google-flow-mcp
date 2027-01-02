@@ -2,14 +2,9 @@ import path from 'path';
 import fs from 'fs';
 import { getFlowHome } from './config.js';
 import { logger } from './logger.js';
+import { ensurePrivateDir, writePrivateFile } from './private-files.js';
 
 const OUTPUT_BASE = path.join(getFlowHome(), 'outputs');
-
-function ensureDir(dir) {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  }
-}
 
 function generateFilename(type, model, jobId, index) {
   const now = new Date();
@@ -23,15 +18,15 @@ function generateFilename(type, model, jobId, index) {
 
 export function getOutputDir(type) {
   const dir = path.join(OUTPUT_BASE, type === 'image' ? 'images' : 'videos');
-  ensureDir(dir);
+  ensurePrivateDir(dir);
   return dir;
 }
 
 export function saveMetadata(jobId, data) {
   const metaDir = path.join(OUTPUT_BASE, 'metadata');
-  ensureDir(metaDir);
+  ensurePrivateDir(metaDir);
   const filePath = path.join(metaDir, `${jobId}.json`);
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writePrivateFile(filePath, JSON.stringify(data, null, 2));
   logger.info('Metadata saved', { jobId, path: filePath });
   return filePath;
 }

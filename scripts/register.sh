@@ -99,7 +99,7 @@ if [[ $OPT_GEMINI -eq 1 ]]; then
     if gemini mcp list 2>&1 | grep -q "Google-Flow"; then
       warn "Google-Flow MCP already registered in Gemini CLI. Skipping."
     else
-      gemini mcp add Google-Flow "node '$SERVER_ENTRY'" >/dev/null 2>&1
+      gemini mcp add Google-Flow node "$SERVER_ENTRY" >/dev/null 2>&1
       log "Google-Flow MCP registered in Gemini CLI."
       SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
     fi
