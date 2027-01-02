@@ -120,6 +120,14 @@ async function launchNewBrowser(cdpPort, options = {}) {
 }
 
 /**
+ * Directory for the copied Chrome profile, which holds live session cookies:
+ * mkdtemp gives an unpredictable name and owner-only access.
+ */
+export function createTempProfileDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-kiara-cdp-'));
+}
+
+/**
  * Launch Chrome DIRECTLY (not via Playwright) to avoid automation detection
  * (navigator.webdriver=false). Creates temp user-data-dir with Default cookies,
  * launches Chrome via shell, then connects Playwright via CDP.
@@ -142,67 +150,80 @@ export async function launchChromeDirect(options = {}) {
       `Chrome not found${chromePath ? ` at ${chromePath}` : ''}. Set "chromeExecutable" in config/flow.config.json to your Chrome install path.`);
   }
 
-  const tempDir = path.join(os.tmpdir(), `chrome-kiara-cdp-${Date.now()}`);
-  fs.mkdirSync(tempDir, { recursive: true });
-
-  // "Local State" lives alongside the profile folder, inside the Chrome
-  // "User Data" directory (e.g. "User Data/Local State", "User Data/Default").
-  const localStateSrc = path.join(path.dirname(profileSource), 'Local State');
-  if (fs.existsSync(profileSource)) {
-    fs.cpSync(profileSource, path.join(tempDir, get('chromeProfile', 'Default')), { recursive: true });
-  }
-  if (fs.existsSync(localStateSrc)) {
-    fs.cpSync(localStateSrc, path.join(tempDir, 'Local State'));
-  } else {
-    fs.writeFileSync(path.join(tempDir, 'Local State'), JSON.stringify({ profile: { info_cache: {} } }));
-  }
-
-  logger.info('Temp profile created with cookies', { tempDir });
+  const tempDir = createTempProfileDir();
+  let chromeProcess = null;
 
   try {
-    const existing = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
-    await existing.close();
-    await new Promise(r => setTimeout(r, 1000));
-  } catch { }
+    // "Local State" lives alongside the profile folder, inside the Chrome
+    // "User Data" directory (e.g. "User Data/Local State", "User Data/Default").
+    const localStateSrc = path.join(path.dirname(profileSource), 'Local State');
+    if (fs.existsSync(profileSource)) {
+      fs.cpSync(profileSource, path.join(tempDir, get('chromeProfile', 'Default')), { recursive: true });
+    }
+    if (fs.existsSync(localStateSrc)) {
+      fs.cpSync(localStateSrc, path.join(tempDir, 'Local State'));
+    } else {
+      fs.writeFileSync(path.join(tempDir, 'Local State'), JSON.stringify({ profile: { info_cache: {} } }));
+    }
 
-  const args = [
-    `--remote-debugging-port=${cdpPort}`,
-    `--user-data-dir=${tempDir}`,
-    `--profile-directory=${get('chromeProfile', 'Default')}`,
-    '--no-first-run', '--no-default-browser-check',
-    '--disable-blink-features=AutomationControlled',
-    '--window-size=1920,1080',
-  ];
-  if (headless) args.push('--headless=new');
+    logger.info('Temp profile created with cookies', { tempDir });
 
-  logger.info('Launching Chrome directly', { chromePath, cdpPort, headless });
-
-  const chromeProcess = spawn(chromePath, args, { stdio: 'ignore', detached: true });
-  chromeProcess.unref();
-  global.__chromeProcess = chromeProcess;
-
-  const cdpUrl = `http://127.0.0.1:${cdpPort}`;
-  let attempts = 0;
-  while (attempts < 20) {
     try {
-      const resp = await fetch(`${cdpUrl}/json/version`);
-      if (resp.ok) break;
+      const existing = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
+      await existing.close();
+      await new Promise(r => setTimeout(r, 1000));
     } catch { }
-    await new Promise(r => setTimeout(r, 1000));
-    attempts++;
-  }
-  if (attempts >= 20) {
-    throw new FlowError(ErrorCodes.PLAYWRIGHT_ERROR, 'Chrome CDP failed to start in time');
-  }
 
-  browser = await chromium.connectOverCDP(cdpUrl);
-  context = browser.contexts()[0];
-  page = context.pages()[0] || await context.newPage();
-  isConnected = true;
-  global.__chromeTempDir = tempDir;
+    const args = [
+      `--remote-debugging-port=${cdpPort}`,
+      `--user-data-dir=${tempDir}`,
+      `--profile-directory=${get('chromeProfile', 'Default')}`,
+      '--no-first-run', '--no-default-browser-check',
+      '--disable-blink-features=AutomationControlled',
+      '--window-size=1920,1080',
+    ];
+    if (headless) args.push('--headless=new');
 
-  logger.info('Chrome direct + CDP connected', { webdriver: await page.evaluate(() => navigator.webdriver) });
-  return { browser, context, page };
+    logger.info('Launching Chrome directly', { chromePath, cdpPort, headless });
+
+    chromeProcess = spawn(chromePath, args, { stdio: 'ignore', detached: true });
+    chromeProcess.unref();
+    global.__chromeProcess = chromeProcess;
+
+    const cdpUrl = `http://127.0.0.1:${cdpPort}`;
+    let attempts = 0;
+    while (attempts < 20) {
+      try {
+        const resp = await fetch(`${cdpUrl}/json/version`);
+        if (resp.ok) break;
+      } catch { }
+      await new Promise(r => setTimeout(r, 1000));
+      attempts++;
+    }
+    if (attempts >= 20) {
+      throw new FlowError(ErrorCodes.PLAYWRIGHT_ERROR, 'Chrome CDP failed to start in time');
+    }
+
+    browser = await chromium.connectOverCDP(cdpUrl);
+    context = browser.contexts()[0];
+    page = context.pages()[0] || await context.newPage();
+    isConnected = true;
+    global.__chromeTempDir = tempDir;
+
+    logger.info('Chrome direct + CDP connected', { webdriver: await page.evaluate(() => navigator.webdriver) });
+    return { browser, context, page };
+  } catch (err) {
+    // Never leave a copy of the session cookies, or its Chrome, behind.
+    if (chromeProcess) chromeProcess.kill();
+    global.__chromeProcess = null;
+    global.__chromeTempDir = null;
+    browser = null;
+    context = null;
+    page = null;
+    isConnected = false;
+    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    throw err;
+  }
 }
 
 export async function closeBrowser() {

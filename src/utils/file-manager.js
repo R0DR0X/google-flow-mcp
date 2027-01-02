@@ -7,7 +7,7 @@ const OUTPUT_BASE = path.join(getFlowHome(), 'outputs');
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 }
 
@@ -31,7 +31,7 @@ export function saveMetadata(jobId, data) {
   const metaDir = path.join(OUTPUT_BASE, 'metadata');
   ensureDir(metaDir);
   const filePath = path.join(metaDir, `${jobId}.json`);
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), { mode: 0o600 });
   logger.info('Metadata saved', { jobId, path: filePath });
   return filePath;
 }

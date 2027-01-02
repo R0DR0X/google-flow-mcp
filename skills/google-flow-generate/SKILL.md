@@ -4,7 +4,6 @@ description: "Generate images and Higgsfield-grade videos (UGC, unboxing, produc
 metadata:
   version: "3.1"
   platform: linux
-  host: servidor-rodrigo
   source: ~/Documentos/trabajos/google-flow-mcp/skills/google-flow-generate/SKILL.md
 ---
 

@@ -11,7 +11,6 @@ import { logger } from './utils/logger.js';
 import { launchKiaraProfile, navigateToFlow, attachToRunningChrome } from './browser/launch-profile.js';
 import { getPage, getBrowser, setBrowser, closeBrowser as closeBrowserConnection, isBrowserConnected } from './browser/connect.js';
 import { verifyAccount as checkAccount } from './browser/account-check.js';
-import { handleFlowOpen } from './tools/flow-open.js';
 import { handleFlowStatus } from './tools/flow-status.js';
 import { handleGenerateImage } from './tools/generate-image.js';
 import { handleGenerateVideo } from './tools/generate-video.js';

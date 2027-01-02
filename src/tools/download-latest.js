@@ -4,6 +4,7 @@ import { getPage, getContext } from '../browser/connect.js';
 import { logger } from '../utils/logger.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { assertFlowMediaUrl } from '../utils/safe-urls.js';
 import { getFlowHome } from '../utils/config.js';
 import { extractProjectId } from '../navigation/project-navigator.js';
 import { fullSizeImageUrl } from '../image/image-params.js';
@@ -34,9 +35,14 @@ async function fetchMedia(context, url) {
   // but is not bound by the page's same-origin policy.
   const res = await context.request.get(url, { timeout: 60000 });
   if (!res.ok()) return { ok: false, status: res.status() };
+  const contentType = res.headers()['content-type'] || '';
+  // A sign-in page or an API answer is not media, even with status 200.
+  if (contentType && !/^(?:image|video)\/|^application\/octet-stream\b/i.test(contentType)) {
+    return { ok: false, status: `unexpected content type ${contentType}` };
+  }
   return {
     ok: true,
-    contentType: res.headers()['content-type'] || '',
+    contentType,
     body: await res.body(),
   };
 }
@@ -127,7 +133,9 @@ export async function handleDownloadLatest(args = {}) {
 
     // A grid thumbnail URL (an older result, or one copied off the page)
     // still saves the full-size original.
+    // All are checked before the first request, which carries session cookies.
     urls = urls.map(fullSizeImageUrl);
+    urls.forEach(assertFlowMediaUrl);
     logger.info('Downloading media by URL', { count: urls.length });
     const context = getContext();
     if (!context) {

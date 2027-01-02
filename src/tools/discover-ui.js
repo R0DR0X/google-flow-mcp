@@ -1,6 +1,7 @@
 import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { assertFlowPageUrl } from '../utils/safe-urls.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { detectPageElements } from '../browser/safe-actions.js';
 import fs from 'fs';
@@ -100,6 +101,8 @@ export async function handleDiscoverUi(args = {}) {
   if (!TARGETS[pageKey] && !args.url) {
     throw new FlowError(ErrorCodes.INVALID_PARAMS, `Unknown page "${pageName}". Pages: ${PAGE_NAMES.join(', ')}.`);
   }
+
+  if (args.url) assertFlowPageUrl(args.url);
 
   let target = { url: args.url, needsProject: false };
   if (!args.url) {

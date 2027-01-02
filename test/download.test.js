@@ -138,8 +138,8 @@ test('an explicit urls call still fetches exactly those URLs', async () => {
   setPage(gridPage());
   const context = fakeContext({});
   setContext(context);
-  await assert.rejects(handleDownloadLatest({ urls: ['https://x/a', 'https://x/b'] }), /None of the 2 URL\(s\) could be fetched/);
-  assert.deepEqual(context.requested, ['https://x/a', 'https://x/b']);
+  await assert.rejects(handleDownloadLatest({ urls: [`${IMG}/a`, `${IMG}/b`] }), /None of the 2 URL\(s\) could be fetched/);
+  assert.deepEqual(context.requested, [`${IMG}/a`, `${IMG}/b`]);
 });
 
 // The grid shows each image as a 512 px webp thumbnail (/asb/<token>=s512-rw,

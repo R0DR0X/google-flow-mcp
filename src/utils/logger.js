@@ -21,9 +21,10 @@ function getLogStream() {
   if (logStream === undefined) {
     const dir = resolveLogDir();
     if (dir) {
-      fs.mkdirSync(dir, { recursive: true });
+      // Lines hold prompts and the account's email: owner-only.
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const logFile = path.join(dir, `flow-${new Date().toISOString().slice(0, 10)}.log`);
-      logStream = fs.createWriteStream(logFile, { flags: 'a' });
+      logStream = fs.createWriteStream(logFile, { flags: 'a', mode: 0o600 });
     } else {
       logStream = null;
     }

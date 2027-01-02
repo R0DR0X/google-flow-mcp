@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { assertImageFiles } from '../utils/image-file.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { ensureProjectInContext } from '../navigation/project-navigator.js';
@@ -80,7 +81,7 @@ export async function handleGenerateImage(args) {
     }
     const ratio = normalizeImageRatio(args.ratio, get('ratios', []));
     const quantity = normalizeQuantity(args.quantity);
-    const referenceImages = normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p));
+    const referenceImages = assertImageFiles(normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p)));
     const prompt = sanitizePromptText(args.prompt);
     if (!prompt) {
       throw new FlowError(ErrorCodes.INVALID_PARAMS, 'A non-empty prompt is required.');
@@ -316,7 +317,7 @@ export async function handleGenerateImage(args) {
 
     return jobQueue.getJob(job.id).result;
   } catch (err) {
-    await takeScreenshot(getPage(), 'generate-image-error');
+    try { await takeScreenshot(getPage(), 'generate-image-error'); } catch { /* not connected */ }
     jobQueue.failJob(job.id, err);
     throw err;
   }

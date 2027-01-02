@@ -58,10 +58,10 @@ if [[ $OPT_OPENCODE -eq 1 ]]; then
     BACKUP="${CONFIG_PATH}.backup-$(date +%Y%m%d_%H%M%S)"
     cp "$CONFIG_PATH" "$BACKUP"
     
-    RESULT=$(node -e "
+    RESULT=$(CONFIG_PATH="$CONFIG_PATH" SERVER_ENTRY="$SERVER_ENTRY" node -e "
     const fs = require('fs');
     try {
-      const data = fs.readFileSync('$CONFIG_PATH', 'utf8');
+      const data = fs.readFileSync(process.env.CONFIG_PATH, 'utf8');
       const json = JSON.parse(data);
       if (!json.mcp) json.mcp = {};
       if (json.mcp['Google-Flow']) {
@@ -70,10 +70,10 @@ if [[ $OPT_OPENCODE -eq 1 ]]; then
       }
       json.mcp['Google-Flow'] = {
         type: 'local',
-        command: ['node', '$SERVER_ENTRY'],
+        command: ['node', process.env.SERVER_ENTRY],
         enabled: true
       };
-      fs.writeFileSync('$CONFIG_PATH', JSON.stringify(json, null, 2), 'utf8');
+      fs.writeFileSync(process.env.CONFIG_PATH, JSON.stringify(json, null, 2), 'utf8');
       console.log('SUCCESS');
     } catch(e) {
       console.error(e.message);

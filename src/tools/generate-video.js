@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { assertImageFiles } from '../utils/image-file.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { ensureProjectInContext } from '../navigation/project-navigator.js';
@@ -75,7 +76,7 @@ export async function handleGenerateVideo(args) {
     const ratio = normalizeVideoRatio(args.ratio, get('videoRatios', ['9:16', '16:9']));
     const duration = normalizeDuration(args.duration, get('durations', ['4s', '6s', '8s', '10s']));
     const quantity = normalizeQuantity(args.quantity);
-    const referenceImages = normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p));
+    const referenceImages = assertImageFiles(normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p)));
     const prompt = sanitizePromptText(args.prompt);
     if (!prompt) {
       throw new FlowError(ErrorCodes.INVALID_PARAMS, 'A non-empty prompt is required.');

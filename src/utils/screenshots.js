@@ -7,16 +7,21 @@ const SCREENSHOT_DIR = path.join(getFlowHome(), 'screenshots-debug');
 
 function ensureDir() {
   if (!fs.existsSync(SCREENSHOT_DIR)) {
-    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
   }
+}
+
+/** File name for a screenshot; `name` may come from a tool call, so it can never hold a path. */
+export function screenshotFilename(name) {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safe = String(name || 'manual').replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 40);
+  return `${timestamp}_${safe}.png`;
 }
 
 export async function takeScreenshot(page, name) {
   try {
     ensureDir();
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const filename = `${timestamp}_${name}.png`;
-    const filepath = path.join(SCREENSHOT_DIR, filename);
+    const filepath = path.join(SCREENSHOT_DIR, screenshotFilename(name));
     await page.screenshot({ path: filepath, fullPage: false });
     logger.info('Screenshot saved', { name, path: filepath });
     return filepath;

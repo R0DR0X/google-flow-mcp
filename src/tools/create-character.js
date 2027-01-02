@@ -3,6 +3,7 @@ import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
+import { assertImageFiles } from '../utils/image-file.js';
 import { saveMetadata } from '../utils/file-manager.js';
 import { ensureProjectInContext } from '../navigation/project-navigator.js';
 import { normalizeReferenceImages, sanitizePromptText } from '../video/video-params.js';
@@ -32,7 +33,7 @@ export async function handleCreateCharacter(args = {}) {
     // A typed line break is an Enter keypress, and Enter submits the form.
     const description = sanitizePromptText(args.description);
     if (!description) throw new FlowError(ErrorCodes.INVALID_PARAMS, 'A non-empty character description is required.');
-    const referenceImages = normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p));
+    const referenceImages = assertImageFiles(normalizeReferenceImages(args.reference_images, (p) => fs.existsSync(p)));
 
     const page = getPage();
     await ensureProjectInContext(page, {

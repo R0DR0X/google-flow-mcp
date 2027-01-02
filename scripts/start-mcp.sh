@@ -17,18 +17,24 @@ command -v node >/dev/null 2>&1 || die "Node.js is required but was not found in
 log "Using Node.js: $(command -v node) ($(node --version))"
 
 # --- Check CDP port ---
+# Print the first of the given keys set in flow.config.json. The value is only
+# ever printed, never evaluated as shell code.
+cfg_get() {
+  CONFIG_PATH="$CONFIG_PATH" node -e '
+    const cfg = JSON.parse(require("fs").readFileSync(process.env.CONFIG_PATH, "utf8"));
+    const key = process.argv.slice(1).find((k) => cfg[k]);
+    if (key) process.stdout.write(String(cfg[key]));
+  ' "$@" 2>/dev/null || true
+}
+
 CDP_PORT=9222
 if [[ -f "$CONFIG_PATH" ]]; then
-  eval "$(node -e "
-  const fs = require('fs');
-  try {
-    const cfg = JSON.parse(fs.readFileSync('$CONFIG_PATH', 'utf8'));
-    if (cfg.cdpPort) console.log('CDP_PORT=\"' + cfg.cdpPort + '\"');
-  } catch(e) {}
-  ")"
+  CDP_PORT="$(cfg_get cdpPort)"; CDP_PORT="${CDP_PORT:-9222}"
 fi
 
-if ! curl -s http://localhost:$CDP_PORT/json/version >/dev/null 2>&1; then
+[[ "$CDP_PORT" =~ ^[0-9]{1,5}$ ]] || die "cdpPort in $CONFIG_PATH must be a port number."
+
+if ! curl -s "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; then
   warn "CDP port $CDP_PORT not responding — Chrome might not be running."
   warn "Run scripts/start-browser.sh first, or the MCP server will try to launch Chrome automatically."
 fi

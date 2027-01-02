@@ -4,6 +4,7 @@ import { getPage } from '../browser/connect.js';
 import { jobQueue } from '../queue/job-queue.js';
 import { takeScreenshot } from '../utils/screenshots.js';
 import { saveMetadata } from '../utils/file-manager.js';
+import { assertImageFiles } from '../utils/image-file.js';
 import { FlowError, ErrorCodes } from '../utils/errors.js';
 import { ensureProjectInContext } from '../navigation/project-navigator.js';
 import { planGridArchitect, chooseGridArchitect, checkToolCost } from '../flow-tools/tool-rules.js';
@@ -18,6 +19,7 @@ import { stageGridArchitect, readCostTexts, runGridArchitect } from '../flow-too
  */
 export async function handleUseGridArchitect(args = {}) {
   const plan = planGridArchitect(args, (p) => fs.existsSync(p));
+  assertImageFiles(plan.references);
   const job = jobQueue.createJob('grid_architect', {
     theme_prompt: plan.theme,
     shots: plan.shots.length,

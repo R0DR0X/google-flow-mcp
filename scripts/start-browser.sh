@@ -50,20 +50,25 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONFIG_PATH="$PROJECT_DIR/config/flow.config.json"
 
+# Print the first of the given keys set in flow.config.json. The value is only
+# ever printed, never evaluated as shell code.
+cfg_get() {
+  CONFIG_PATH="$CONFIG_PATH" node -e '
+    const cfg = JSON.parse(require("fs").readFileSync(process.env.CONFIG_PATH, "utf8"));
+    const key = process.argv.slice(1).find((k) => cfg[k]);
+    if (key) process.stdout.write(String(cfg[key]));
+  ' "$@" 2>/dev/null || true
+}
+
 if [[ -f "$CONFIG_PATH" ]]; then
   log "Found config file at $CONFIG_PATH, reading overrides..."
-  # Use node to parse JSON to avoid external jq dependency
-  eval "$(node -e "
-  const fs = require('fs');
-  try {
-    const cfg = JSON.parse(fs.readFileSync('$CONFIG_PATH', 'utf8'));
-    if (cfg.chromeExecutable || cfg.chromePath) console.log('CHROME=\"' + (cfg.chromeExecutable || cfg.chromePath) + '\"');
-    if (cfg.chromeUserDataDir) console.log('USER_DATA_DIR=\"' + cfg.chromeUserDataDir + '\"');
-    if (cfg.chromeProfile) console.log('PROFILE=\"' + cfg.chromeProfile + '\"');
-    if (cfg.cdpPort) console.log('CDP_PORT=\"' + cfg.cdpPort + '\"');
-  } catch(e) {}
-  ")"
+  VALUE="$(cfg_get chromeExecutable chromePath)"; CHROME="${VALUE:-$CHROME}"
+  VALUE="$(cfg_get chromeUserDataDir)"; USER_DATA_DIR="${VALUE:-$USER_DATA_DIR}"
+  VALUE="$(cfg_get chromeProfile)"; PROFILE="${VALUE:-$PROFILE}"
+  CDP_PORT="$(cfg_get cdpPort)"; CDP_PORT="${CDP_PORT:-9222}"
 fi
+
+[[ "$CDP_PORT" =~ ^[0-9]{1,5}$ ]] || die "cdpPort in $CONFIG_PATH must be a port number."
 
 if [[ -z "$CHROME" ]]; then
   die "Google Chrome executable not found. Please set 'chromeExecutable' in config/flow.config.json or install Google Chrome."
@@ -76,14 +81,12 @@ fi
 # --- Check if CDP port is already in use ---
 if lsof -i :$CDP_PORT >/dev/null 2>&1; then
   warn "CDP port $CDP_PORT already in use — checking if it's our Chrome..."
-  CURL_RESULT=$(curl -s http://localhost:$CDP_PORT/json/version 2>/dev/null || echo "")
+  CURL_RESULT=$(curl -s "http://127.0.0.1:$CDP_PORT/json/version" 2>/dev/null || echo "")
   if [[ -n "$CURL_RESULT" ]]; then
     log "Chrome already running on CDP port $CDP_PORT"
     exit 0
   else
-    warn "Port $CDP_PORT is occupied but not responding to CDP. Attempting to kill..."
-    lsof -ti :$CDP_PORT | xargs kill -9 2>/dev/null || true
-    sleep 2
+    die "Port $CDP_PORT is in use by another program. Close it, or change \"cdpPort\" in config/flow.config.json."
   fi
 fi
 
@@ -110,7 +113,7 @@ CHROME_PID=$!
 log "Chrome launched (PID: $CHROME_PID)"
 
 for i in $(seq 1 15); do
-  if curl -s http://localhost:$CDP_PORT/json/version >/dev/null 2>&1; then
+  if curl -s "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; then
     log "Chrome CDP ready on port $CDP_PORT"
     exit 0
   fi

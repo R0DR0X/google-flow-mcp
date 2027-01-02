@@ -29,10 +29,10 @@
           "dataTestId": null
         },
         {
-          "text": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresí",
+          "text": "Cuenta de Google: Example User  \n(user@example.com), Membresí",
           "visible": true,
           "tag": "A",
-          "ariaLabel": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresía de Google",
+          "ariaLabel": "Cuenta de Google: Example User  \n(user@example.com), Membresía de Google",
           "dataTestId": null
         },
         {
@@ -518,10 +518,10 @@
           "dataTestId": null
         },
         {
-          "text": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresí",
+          "text": "Cuenta de Google: Example User  \n(user@example.com), Membresí",
           "visible": true,
           "tag": "A",
-          "ariaLabel": "Cuenta de Google: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Membresía de Google",
+          "ariaLabel": "Cuenta de Google: Example User  \n(user@example.com), Membresía de Google",
           "dataTestId": null
         },
         {
@@ -964,10 +964,10 @@
           "dataTestId": null
         },
         {
-          "text": "Google Account: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Google mem",
+          "text": "Google Account: Example User  \n(user@example.com), Google mem",
           "visible": true,
           "tag": "A",
-          "ariaLabel": "Google Account: rodrigo Pianto Anton  \n(rodrigopianto2005@gmail.com), Google membership",
+          "ariaLabel": "Google Account: Example User  \n(user@example.com), Google membership",
           "dataTestId": null
         },
         {

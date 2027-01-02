@@ -7,6 +7,10 @@ screenshot*.png
 config/flow.config.json
 config/flow.projects.json
 .env
+.env.*
+*.pem
+*.key
+.atl/
 .DS_Store
 *.log
 test-agent-generation.js

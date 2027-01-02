@@ -44,7 +44,7 @@ sharing involved.
 ### 1. Clone and install dependencies
 
 ```bash
-git clone https://github.com/Mitanshp5/Google-Flow_MCP.git
+git clone https://github.com/R0DR0X/google-flow-mcp.git
 cd Google-Flow_MCP
 npm install
 ```
@@ -216,6 +216,28 @@ everything ends up in one place instead of a new project per request.
 | `flow_use_tool` | Use an arbitrary tool from the Tools gallery |
 | `flow_screenshot` | Take a debug screenshot of the current page |
 | `flow_queue_status` | Check the status of queued generation jobs |
+
+---
+
+## Security
+
+This server drives a Chrome that is signed in to your Google account. Know what
+that means before you run it:
+
+- **The CDP port has no password.** Any program running on your computer can
+  control that Chrome through it. Use a dedicated Chrome profile signed in only
+  to the account you use for Flow, and never expose the port to a network.
+- **URLs are limited to Flow.** `flow_discover_ui` opens only Google Flow pages
+  and `flow_download_latest` requests only the hosts Flow serves media from,
+  over https.
+- **Only images are uploaded.** Reference images are checked by content, so a
+  path to any other kind of file is refused.
+- **Local data stays private.** `logs/`, `screenshots-debug/` and `outputs/`
+  hold prompts, account emails and results. They are created owner-only and are
+  gitignored, as is `config/flow.config.json`. Do not publish them.
+- When the server has to launch Chrome itself, it copies the profile, session
+  cookies included, to an owner-only temporary directory. `flow_disconnect`
+  deletes it.
 
 ---
 

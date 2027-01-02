@@ -13,7 +13,6 @@ async function build() {
       external: [
         'playwright',
         '@modelcontextprotocol/sdk',
-        'zod',
         // Node builtins are automatically externalized by platform: 'node', 
         // but it doesn't hurt to be explicit or if there are any edge cases.
       ],

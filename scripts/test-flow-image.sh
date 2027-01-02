@@ -19,9 +19,9 @@ log "Test 1: flow_connect"
 REQUEST='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"flow_connect","arguments":{"headless":false,"open_flow":true}}}'
 
 # Run Node to handle spawning, stdin piping, and stdout gathering with a timeout
-node -e "
+PROJECT_DIR="$PROJECT_DIR" node -e "
 const cp = require('child_process');
-const proc = cp.spawn('node', ['src/index.js'], { cwd: '$PROJECT_DIR' });
+const proc = cp.spawn('node', ['src/index.js'], { cwd: process.env.PROJECT_DIR });
 
 let output = '';
 proc.stdout.on('data', (data) => {
